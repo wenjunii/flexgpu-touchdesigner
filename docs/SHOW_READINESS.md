@@ -147,3 +147,53 @@ sync or install preview promotes the candidate automatically.
 Only promote a rehearsal copy to the launcher once it has passed the user's
 visual and recovery checks. Keep TOEs, calibration, recordings and rehearsal
 reports out of Git.
+
+## Manual audience program and wall setup
+
+The optional **Show Ops** tab on main `SHOW_CONTROL` controls a separate
+program bank at `WORKING_PIPELINE/SHOW_OPS`. It is not part of the Readiness
+monitor and does not respond automatically to stale geometry.
+
+- For one wall, use `OUT_PROGRAM_SINGLE`. For three, use `OUT_PROGRAM_LEFT`,
+  `OUT_PROGRAM_CENTER`, and `OUT_PROGRAM_RIGHT`, in that order. The live input
+  for the three TOPs follows the current Panoramic Wrap or Artistic layout.
+  These are four independent wall TOPs, not a stretched mosaic.
+- Review the `STANDBY_*` TOPs first. **Take Standby** switches the four program
+  TOPs to a quiet static graphic (three contiguous panels in a triple layout).
+  It does not stop geometry generation or change audio, prompts, or clocks.
+- **Show Wall Test Card** sends the labeled grid, crop guides, gray steps,
+  up arrow, and asymmetric top-left marker to the program bank. Inspect it on
+  each wall for rotation, mirroring, cropping, and assignment. It does not
+  perform warp, blend, color matching, or projector synchronization.
+- **Return to Live** returns the program bank to the original render TOPs.
+  Preview the current live output and check Readiness first. This is manual,
+  including if the underlying feed is empty. `Audience Program` reports the
+  selected route; the separate Readiness tab still reports the upstream feed.
+
+Existing `OUT_INSTALLATION`, `OUT_TRIPLE_*` and Perform Mode mappings are
+unchanged. Test the new program TOPs in viewers first. Only remap the venue's
+projector/LED inputs to them after review; using the old TOPs bypasses all
+three Show Ops buttons. Do not display a test card to the audience by accident.
+
+For a separate 3080 staging TOE, follow the native Save As instructions above,
+then run this in the same Textport session (substitute the exact staging name
+and verified same-folder 3080 rollback path):
+
+```python
+import show_ops as ops
+ops.install(root, expected_profile='3080ti_16gb',
+            working_name='FlexShow-show-ops-stage-local-3080.toe',
+            backup_path=Path(project.folder) / 'FlexShow-moge2-embody-podcast-local-3080.48.toe')
+```
+
+The installer does not save, start any worker or generator, or repoint the
+launcher. If your local `.49` already has Show Ops, use that copy and skip
+installation. During supervised rehearsal, take Standby **before** stopping
+the selected geometry worker. Keep an original live-render TOP open on an
+operator monitor so Readiness can observe it cooking during recovery.
+Restart only that worker, confirm the synchronized result advances, and
+inspect the live content before pressing **Return to Live**. Repeat with the
+other provider separately. Test the single wall and both triple layouts,
+verify all active feeds are the configured size, and check the intended audio
+and cue route before accepting the candidate. Keep `.47` as the accepted
+launch target until deliberate promotion.

@@ -403,6 +403,17 @@ on the workstation's own staging TOE. It checks the exact open file, rollback,
 and existing 5090 profiles before any operators are added. The 3080 rehearsal
 TOE and launcher are not part of that update.
 
+The optional [Show Ops program feeds](docs/SHOW_READINESS.md#manual-audience-program-and-wall-setup)
+offer one-button manual Standby, labeled wall test cards, and an explicit
+return to live. The separate per-wall program TOPs follow the chosen live
+layout without changing existing renderer outputs, audio, cues, or projector
+mappings. Install and rehearse on a numbered machine-local copy before use.
+The 3080 `.49` candidate cold-reopened with all three controls and four
+1920×1080 program TOPs. With the generator off, sampled output on Return to
+Live matched the original single, panoramic, and artistic renders. Actual
+generated imagery, worker recovery, and physical projectors were not tested.
+The 3080 launcher still targets `.47`, and the 5090 deployment is separate.
+
 Alternatively, presets are ready to run in place. To make an untracked local
 copy, keep it in the same directory so its relative project paths remain
 valid:
@@ -1581,10 +1592,11 @@ $env:FLEXSHOW_PYTHON = (Get-Command python).Source
 `Full` remains the default. Both modes check dependencies, compile Python,
 validate public configurations, parse PowerShell, preview the sensor wrapper,
 check TD Knowledge public wiring, and scan publication candidates/history.
-Quick runs the maintenance and Show Readiness contracts; Full additionally
-runs the complete unit suite, synthetic benchmark, and initializer/launcher
-smoke. Readiness tests cover stale and paused status, wall observations,
-named staging guards, and local-only report export without opening a `.toe`.
+Quick runs the maintenance, Show Readiness, and Show Ops contracts; Full
+additionally runs the complete unit suite, synthetic benchmark, and
+initializer/launcher smoke. The rehearsal contracts cover stale and paused
+status, named staging guards, manual takes, and wall routing without opening a
+`.toe` or starting a worker.
 Quick never substitutes for a pre-release Full check.
 
 Each run writes pass/fail, stage timings, and an explicit `not_checked` list to
