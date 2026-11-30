@@ -398,10 +398,11 @@ TOP at 1920×1080; `.47` remains the accepted launcher target. This was an idle
 check with no private generator or real geometry worker running, not a visual
 or recovery acceptance test. Only the source and runbook are shared.
 
-For a later 5090 sync, use the [named, read-only install preview](docs/SHOW_READINESS.md#prepare-a-later-5090-update)
-on the workstation's own staging TOE. It checks the exact open file, rollback,
-and existing 5090 profiles before any operators are added. The 3080 rehearsal
-TOE and launcher are not part of that update.
+For a later 5090 sync, use the [combined read-only preview](docs/SHOW_READINESS.md#prepare-a-later-5090-update)
+on the workstation's own staging TOE. `show_ops.preview_handoff` checks both
+Readiness and Show Ops against the exact open file, same-machine rollback, and
+existing 5090 profiles before either installer runs. The 3080 rehearsal TOEs
+and launcher are not part of that update.
 
 The optional [Show Ops program feeds](docs/SHOW_READINESS.md#manual-audience-program-and-wall-setup)
 offer one-button manual Standby, labeled wall test cards, and an explicit
@@ -1595,8 +1596,8 @@ check TD Knowledge public wiring, and scan publication candidates/history.
 Quick runs the maintenance, Show Readiness, and Show Ops contracts; Full
 additionally runs the complete unit suite, synthetic benchmark, and
 initializer/launcher smoke. The rehearsal contracts cover stale and paused
-status, named staging guards, manual takes, and wall routing without opening a
-`.toe` or starting a worker.
+status, the combined staging preview, manual takes, and wall routing without
+opening a `.toe` or starting a worker.
 Quick never substitutes for a pre-release Full check.
 
 Each run writes pass/fail, stage timings, and an explicit `not_checked` list to
