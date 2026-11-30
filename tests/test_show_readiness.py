@@ -179,31 +179,32 @@ class RecorderTests(unittest.TestCase):
         self.assertEqual(ready._wall(top, lambda n: n), (1920, 1080, 10))
 
 
-class InstallGuards(unittest.TestCase):
-    def staged_5090(self):
-        temporary = tempfile.TemporaryDirectory()
-        self.addCleanup(temporary.cleanup)
-        folder = Path(temporary.name)
-        stage = folder / "FlexShow-readiness-stage-local-5090.toe"
-        backup = folder / "FlexShow-accepted-local-5090.toe"
-        for fixture in (stage, backup):
-            fixture.write_bytes(bytes(1024))
-        project = SimpleNamespace(folder=str(folder), name=stage.name)
-        show = SimpleNamespace(customPages=[], par=SimpleNamespace(Qualityprofile=Mock()))
-        show.par.Qualityprofile.eval.return_value = "5090"
-        adapter_ops = {"STREAMDIFFUSION_HOST": object()}
-        for name in install.GEOMETRY_BRIDGES:
-            profile = Mock()
-            profile.eval.return_value = "5090"
-            adapter_ops[name] = SimpleNamespace(par=SimpleNamespace(Profile=profile))
-        pipe = "/project1/flexgpu/WORKING_PIPELINE"
-        pipe_ops = {"SHOW_CONTROL": show, "SOURCES/STREAMDIFFUSION_ADAPTER": SimpleNamespace(op=adapter_ops.get)}
-        root = SimpleNamespace(path="/project1/flexgpu", op={"WORKING_PIPELINE": SimpleNamespace(
-            path=pipe, op=pipe_ops.get)}.get)
-        return SimpleNamespace(root=root, project=project, stage=stage, show=show,
-                               adapter_ops=adapter_ops, pipe_ops=pipe_ops,
-                               options=dict(expected_profile="5090", backup_path=backup, working_name=stage.name))
+def staged_5090(test_case):
+    temporary = tempfile.TemporaryDirectory()
+    test_case.addCleanup(temporary.cleanup)
+    folder = Path(temporary.name)
+    stage = folder / "FlexShow-readiness-stage-local-5090.toe"
+    backup = folder / "FlexShow-accepted-local-5090.toe"
+    for fixture in (stage, backup):
+        fixture.write_bytes(bytes(1024))
+    project = SimpleNamespace(folder=str(folder), name=stage.name)
+    show = SimpleNamespace(customPages=[], par=SimpleNamespace(Qualityprofile=Mock()))
+    show.par.Qualityprofile.eval.return_value = "5090"
+    adapter_ops = {"STREAMDIFFUSION_HOST": object()}
+    for name in install.GEOMETRY_BRIDGES:
+        profile = Mock()
+        profile.eval.return_value = "5090"
+        adapter_ops[name] = SimpleNamespace(par=SimpleNamespace(Profile=profile))
+    pipe = "/project1/flexgpu/WORKING_PIPELINE"
+    pipe_ops = {"SHOW_CONTROL": show, "SOURCES/STREAMDIFFUSION_ADAPTER": SimpleNamespace(op=adapter_ops.get)}
+    root = SimpleNamespace(path="/project1/flexgpu", op={"WORKING_PIPELINE": SimpleNamespace(
+        path=pipe, op=pipe_ops.get)}.get)
+    return SimpleNamespace(root=root, project=project, stage=stage, show=show,
+                           adapter_ops=adapter_ops, pipe_ops=pipe_ops,
+                           options=dict(expected_profile="5090", backup_path=backup, working_name=stage.name))
 
+
+class InstallGuards(unittest.TestCase):
     def test_working_copy_and_rollback_checks_precede_live_access(self):
         root = Mock(path="/project1/flexgpu")
         with tempfile.TemporaryDirectory() as tmp:
@@ -221,7 +222,7 @@ class InstallGuards(unittest.TestCase):
         root.op.assert_not_called()
 
     def test_preview_reports_scope_and_leaves_valid_5090_stage_unchanged(self):
-        f = self.staged_5090()
+        f = staged_5090(self)
         with patch.object(install.rp, "_symbol", return_value=f.project), patch.object(install.rp, "_ensure") as ensure:
             receipt = install.preview_install(f.root, **f.options)
             self.assertEqual(receipt["status"], "preview")
@@ -237,7 +238,7 @@ class InstallGuards(unittest.TestCase):
             ensure.assert_not_called()
 
     def test_named_preview_and_apply_refuse_wrong_open_toe_or_rollback(self):
-        f = self.staged_5090()
+        f = staged_5090(self)
         wrong_machine = f.stage.parent / "FlexShow-accepted-local-3080.toe"
         wrong_machine.write_bytes(bytes(1024))
         with patch.object(install.rp, "_symbol", return_value=f.project), patch.object(install.rp, "_ensure") as ensure:
@@ -253,7 +254,7 @@ class InstallGuards(unittest.TestCase):
             ensure.assert_not_called()
 
     def test_preview_and_named_apply_refuse_missing_host_or_mixed_profile(self):
-        f = self.staged_5090()
+        f = staged_5090(self)
         with patch.object(install.rp, "_symbol", return_value=f.project), patch.object(install.rp, "_ensure") as ensure:
             for entry in (install.preview_install, install.install):
                 with self.subTest(entry=entry.__name__):
@@ -273,7 +274,7 @@ class InstallGuards(unittest.TestCase):
             ensure.assert_not_called()
 
     def test_preview_refuses_user_owned_readiness_page_or_component(self):
-        f = self.staged_5090()
+        f = staged_5090(self)
         with patch.object(install.rp, "_symbol", return_value=f.project), patch.object(install.rp, "_ensure") as ensure:
             f.show.customPages = [SimpleNamespace(name=install.PAGE)]
             with self.assertRaisesRegex(RuntimeError, "user owned"):

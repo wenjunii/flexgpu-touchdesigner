@@ -2,6 +2,7 @@ from types import SimpleNamespace
 import unittest
 from unittest.mock import patch
 
+from tests.test_show_readiness import staged_5090
 from touchdesigner import show_ops as ops
 from touchdesigner import show_ops_shaders as graphics
 
@@ -87,6 +88,69 @@ class GuardTests(unittest.TestCase):
             children[ops.NODE] = SimpleNamespace(fetch=lambda *args: "different owner")
             with self.assertRaisesRegex(RuntimeError, "user-owned"):
                 ops._prepare("root", "3080ti_16gb", "rollback", "new-stage.toe")
+
+
+class CombinedHandoffTests(unittest.TestCase):
+    def stage(self):
+        f = staged_5090(self)
+        f.show.par.Experience = par("installation")
+        f.show.par.Wallwidth = par(1920)
+        f.show.par.Wallheight = par(1080)
+        f.pipe_ops["ROLE_BRIDGE"] = SimpleNamespace(par=SimpleNamespace(Mode=par("local")))
+        for side in graphics.SURFACES:
+            for name in ops.live_routes(side):
+                f.pipe_ops[name] = SimpleNamespace(family="TOP")
+        return f
+
+    def test_combined_preview_plans_both_without_graph_changes(self):
+        f = self.stage()
+        with patch.object(ops.rp, "_symbol", return_value=f.project), patch.object(ops.rp, "_ensure") as build:
+            result = ops.preview_handoff(f.root, **f.options)
+            self.assertEqual(result["status"], "preview")
+            self.assertEqual(result["profile"], "5090")
+            self.assertEqual(result["readiness"]["action"], "add_readiness_tab")
+            self.assertEqual(result["show_ops"]["action"], "add_show_ops")
+            self.assertEqual(result["show_ops"]["controls"], 3)
+            self.assertEqual(result["show_ops"]["outputs"], tuple(
+                SCOPE + "/SHOW_OPS/OUT_PROGRAM_" + key for key in graphics.SURFACES))
+            for flag in ("applied", "saved", "models_started", "projector_mapping_changed", "live_visual_acceptance"):
+                self.assertIs(result[flag], False)
+            self.assertEqual(f.show.customPages, [])
+            self.assertNotIn(ops.NODE, f.pipe_ops)
+            self.assertNotIn(ops.readiness.NODE, f.pipe_ops)
+            build.assert_not_called()
+
+    def test_combined_preview_requires_both_guard_sets(self):
+        f = self.stage()
+        wrong = f.stage.parent / "FlexShow-wrong-rollback-local-3080.toe"
+        wrong.write_bytes(bytes(1024))
+        geometry = f.adapter_ops[ops.readiness.GEOMETRY_BRIDGES[1]]
+        mode = f.pipe_ops["ROLE_BRIDGE"].par
+        with patch.object(ops.rp, "_symbol", return_value=f.project), patch.object(ops.rp, "_ensure") as build:
+            for opts in (dict(f.options, backup_path=wrong),
+                         dict(f.options, working_name="other-staged-5090.toe")):
+                with self.assertRaises(ValueError):
+                    ops.preview_handoff(f.root, **opts)
+            with patch.object(geometry.par, "Profile", par("3080ti_16gb")):
+                with self.assertRaisesRegex(ValueError, ops.readiness.GEOMETRY_BRIDGES[1]):
+                    ops.preview_handoff(f.root, **f.options)
+            with patch.object(mode, "Mode", par("receive_tcp")):
+                with self.assertRaisesRegex(ValueError, "local installation"):
+                    ops.preview_handoff(f.root, **f.options)
+            with patch.dict(f.pipe_ops, {"OUT_TRIPLE_ARTISTIC_RIGHT": None}):
+                with self.assertRaisesRegex(RuntimeError, "Missing public live wall TOP"):
+                    ops.preview_handoff(f.root, **f.options)
+            build.assert_not_called()
+
+    def test_combined_preview_describes_existing_managed_banks_without_refreshing(self):
+        f = self.stage()
+        f.pipe_ops[ops.NODE] = SimpleNamespace(fetch=lambda *_: ops.OWNER)
+        f.pipe_ops[ops.readiness.NODE] = SimpleNamespace(fetch=lambda *_: ops.readiness.OWNER)
+        with patch.object(ops.rp, "_symbol", return_value=f.project), patch.object(ops.rp, "_ensure") as build:
+            result = ops.preview_handoff(f.root, **f.options)
+            self.assertEqual(result["show_ops"]["action"], "review_existing")
+            self.assertEqual(result["readiness"]["action"], "refresh_existing")
+            build.assert_not_called()
 
 
 if __name__ == "__main__":

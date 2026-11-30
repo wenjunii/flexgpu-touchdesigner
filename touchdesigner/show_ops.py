@@ -75,6 +75,21 @@ def _prepare(root, expected_profile, backup_path, working_name):
     return pipe, show
 
 
+def preview_handoff(root, *, expected_profile, backup_path, working_name):
+    """Run both install guards on one named staging TOE, without applying either."""
+    monitor = readiness.preview_install(root, expected_profile=expected_profile,
+                                       backup_path=backup_path, working_name=working_name)
+    pipe, _ = _prepare(root, expected_profile, backup_path, working_name)
+    bank = pipe.path + "/" + NODE
+    return dict(
+        status="preview", profile=expected_profile, readiness=monitor,
+        show_ops=dict(action="review_existing" if pipe.op(NODE) is not None else "add_show_ops",
+                      controls=len(TAKES), outputs=tuple(bank + "/OUT_PROGRAM_" + side for side in SURFACES)),
+        applied=False, saved=False, models_started=False, projector_mapping_changed=False,
+        live_visual_acceptance=False,
+    )
+
+
 def _require(ok, node, task):
     if not ok:
         raise RuntimeError(f"Show Ops {task} failed on {node.path}; do not save a partial install")

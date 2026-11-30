@@ -66,13 +66,13 @@ while troubleshooting.
 
 For preparation only, review the source commit and run
 `.\scripts\Test-FlexShowRelease.ps1 -Mode Quick` on the current checkout. It
-includes the named staging guards and simulated 5090 readiness/recovery for
-both providers and all three wall modes. It does not require or test the GPU.
+includes the combined staging preview and simulated 5090 readiness/recovery
+for both providers and all three wall modes. It does not require or test the GPU.
 
 When the 5090 update is authorized, fetch the reviewed source into the 5090's
 own checkout. Fast-forward a clean compatible branch; stop for review if
 there is local work or the branch has diverged. Preserve the accepted 5090
-TOE and launcher; do not copy the 3080 `.48`, configs, or private inputs.
+TOE and launcher; do not copy the 3080 `.48` or `.49`, configs, or private inputs.
 
 On the 5090, use native **Save As** to make a separate, same-folder staging
 TOE with `5090` in its name. Leave audio muted and generation stopped. Use the
@@ -80,24 +80,32 @@ Textport import snippet above, then substitute the exact staging basename and
 the actual accepted 5090 rollback file:
 
 ```python
+import show_ops as ops
 options = dict(expected_profile='5090',
-               working_name='FlexShow-readiness-stage-local-5090.toe',
+               working_name='FlexShow-readiness-show-ops-stage-local-5090.toe',
                backup_path=Path(project.folder) / 'FlexShow-accepted-local-5090.toe')
-print(rd.preview_install(root, **options))
+print(ops.preview_handoff(root, **options))
 ```
 
-The preview checks the title's project identity, same-folder rollback, main
-Show Control profile, existing generator host, both geometry bridge profiles,
-and Readiness ownership. It cannot validate the physical GPU, license, or
-wall output. A rejection is a stop signal, not a reason to retune the project
-just to pass. The preview does not create operators, start workers, or save.
+The combined preview runs both installers' guards: exact staging identity,
+same-folder rollback, main Show Control and both geometry bridge profiles,
+the existing generator host, the local installation role, the original wall
+TOPs, and ownership of both sets of controls. A rejection by either guard is
+a stop signal before any install. The preview does not create operators,
+start workers, save, or validate the physical GPU, license, or wall content.
+For Readiness alone, `rd.preview_install(root, **options)` remains available.
 
-Only when ready to install the tab, run `rd.install(root, **options)` with
-the **same** options. The installer rechecks the guards. Save to a new 5090
-candidate, cold-reopen it, and verify the seven read-only fields, recursive
-errors/warnings, and the selected wall TOP sizes. Rehearse the real feed and
-recovery separately before asking to retarget the 5090 launcher. No source
-sync or install preview promotes the candidate automatically.
+Only after review and explicit approval, use `rd.install(root, **options)`
+for a missing Readiness tab and `ops.install(root, **options)` for a missing
+Show Ops bank. Use the **same** staging options for both. Verify existing
+managed controls instead of reinstalling them blindly. Each installer
+rechecks its own guards; do not save a partial install if either fails.
+
+Save a new 5090 candidate, cold-reopen it, and check the seven Readiness
+fields, all three Show Ops takes, the configured per-wall TOP sizes, and
+recursive errors/warnings. Keep the old Perform Mode, projector mappings,
+and launcher unchanged until real-feed and recovery rehearsal is accepted.
+Neither preview nor source sync promotes a candidate automatically.
 
 ## Rehearse a show and a recovery
 
