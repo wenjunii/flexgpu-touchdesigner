@@ -3,11 +3,11 @@
 # CUDA wheel index by scripts/Initialize-DepthAnything.ps1.
 # NumPy 2.5+ requires Python 3.12; retain the shared Python 3.11 baseline.
 numpy==2.4.6
-opencv-python==5.0.0.93
+opencv-python==5.1.0.95
 # Pillow 13 contains the October 2026 security fixes and requires Python 3.11+.
 Pillow==13.0.0
 # Retains the custom-generation consent fix from 5.17.0; the offline smoke
 # verifies rejection before download. Keep compatible runtime pins together.
-huggingface-hub==2.4.0
-transformers==5.22.0
+huggingface-hub==2.5.0
+transformers==5.24.1
 safetensors==0.8.0
