@@ -5,17 +5,17 @@ model weights, or existing worker environments. It does not modify the 5090
 machine. Shared dependency pins apply only when a machine explicitly installs
 them; a Git pull is not a package upgrade.
 
-## November 2026 candidate pins
+## December 2026 candidate pins
 
 | Package | Pin | Scope |
 | --- | --- | --- |
 | Pillow | 13.0.0 | Source tests, MoGe-2, Depth Anything |
-| Transformers | 5.22.0 | Depth Anything sensor and geometry |
-| huggingface-hub | 2.4.0 | MoGe-2 and Depth Anything |
+| Transformers | 5.24.1 | Depth Anything sensor and geometry |
+| huggingface-hub | 2.5.0 | MoGe-2 and Depth Anything |
 | safetensors | 0.8.0 | Depth Anything |
 | NumPy | 2.4.6 | Source tests, MoGe-2, Depth Anything |
 | SciPy | 1.17.1 | MoGe-2 |
-| OpenCV | 5.0.0.93 | MoGe-2 and Depth Anything |
+| OpenCV | 5.1.0.95 | MoGe-2 and Depth Anything |
 | Matplotlib | 3.11.2 | MoGe-2 |
 | jsonschema | 4.26.0 | Source/schema tests only |
 
@@ -73,6 +73,18 @@ three focused reruns and the complete unit-suite rerun passed without a code
 change. The initial failure evidence is retained locally. No candidate was
 activated, checkpoint downloaded, webcam/listener opened, TOE changed, or
 5090 environment modified. Live visual/sensor/thermal acceptance is separate.
+
+PR #42 follow-up evidence (1 December 2026): isolated Python 3.11 probes
+loaded the proposed OpenCV and Hub wheels for both providers and the proposed
+Transformers wheel for Depth Anything, with the unchanged validated CUDA
+runtime and source revisions. Both exact-pin audits and the Depth Anything
+dependency and consent checks passed. Each existing checkpoint passed six
+offline 3080 Ti CUDA inferences across all three source sizes, with one model
+load, synchronized atlas RGB, expected geometry dimensions, and positive
+finite valid depth. OpenCV camera API symbols and synthetic resize were
+checked without opening a camera. This was a targeted package probe, not a
+fresh show environment or live acceptance. No model was downloaded, no worker
+environment was activated or replaced, and no TOE or 5090 setup changed.
 
 Pillow 13 fixes the advisories affecting the previous image-library pin and
 requires Python 3.11+. See the [upstream release notes](https://pillow.readthedocs.io/en/stable/releasenotes/13.0.0.html).

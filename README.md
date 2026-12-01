@@ -43,8 +43,8 @@ headset submission, SHARP, and Gaussian inference are user-supplied adapters.
 
 Dependency candidates retain Python 3.11-compatible NumPy/SciPy series;
 routine numeric updates are patch-only while security updates remain enabled.
-The Transformers 5.22.0 / Hugging Face Hub 2.4.0 candidate is separate from
-installed show workers.
+The OpenCV 5.1.0.95, Hugging Face Hub 2.5.0, and Transformers 5.24.1
+candidate pins are separate from installed show workers.
 See [isolated dependency maintenance](docs/DEPENDENCY_MAINTENANCE.md); pulling
 source does not upgrade either machine's environment or modify a working TOE.
 
@@ -1472,9 +1472,10 @@ source/destination checklist and private-transfer boundary.
 
 ## Testing and security
 
-The optional Depth Anything runtime pins `transformers==5.22.0`,
-`huggingface-hub==2.4.0`, and `safetensors==0.8.0`. Both geometry runtimes and
-the source-test environment pin `Pillow==13.0.0`. The worker runs normal
+The optional Depth Anything runtime pins `transformers==5.24.1` and
+`safetensors==0.8.0`. Both geometry runtimes pin `huggingface-hub==2.5.0`
+and `opencv-python==5.1.0.95`. The geometry runtimes and source tests retain
+`Pillow==13.0.0`. The worker runs normal
 inference offline with `trust_remote_code=False`, loads safetensors only, and
 verifies the exact model, model-config, and processor-config SHA-256 values
 before Transformers parses them. Treat any dependency update as one coherent
