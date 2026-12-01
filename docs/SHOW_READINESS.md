@@ -107,6 +107,56 @@ recursive errors/warnings. Keep the old Perform Mode, projector mappings,
 and launcher unchanged until real-feed and recovery rehearsal is accepted.
 Neither preview nor source sync promotes a candidate automatically.
 
+## Rehearsal controls on the 3080
+
+Use **SHOW_CONTROL → Rehearsal** to record without opening the Textport.
+This is an optional 3080-only add-on to the existing Readiness observer. It
+does not change Show Ops, the original wall feeds, timing, audio, or workers.
+The combined 5090 handoff above does not install this tab.
+
+1. With the timeline running, set **Rehearsal Length** (default 120 seconds)
+   and press **Start Rehearsal**. Check that the sample count rises. Pausing
+   playback can leave gaps; it does not extend the recording window.
+2. Select **Event to Mark**, then press **Mark Event** after the corresponding
+   manual action. Use **Issue noticed**, **Standby taken**, **Worker restarted**,
+   or **Returned to Live**. A marker is just a timestamp; it never takes a cue,
+   restarts a worker, or writes a file.
+3. Press **Finish & Export** at any time, including after sampling ends. This
+   writes a new metadata-only JSON under `runtime/validation/rehearsals/` and
+   shows its filename. If export fails, the run remains available for retry in
+   the current session. Export before closing the project; the TOE does not
+   store the run. No prompts, media, free-form notes, or local paths are logged.
+
+The v2 report includes elapsed times, readiness counts, wall settings,
+sampled frame interval and geometry age p95, and the time from each **Worker
+restarted** mark to the first observed healthy geometry and wall feeds under
+the same sampled settings. No estimate is given when those settings were not
+recently observed, they change, another restart intervenes, or recovery isn't
+observed. This is sampled about once per second, not exact downtime, GPU
+latency, or proof that visuals, audio, or a projector are healthy. A restart
+marker alone does not prove that the feed dropped; check the readiness samples.
+Keep the same source, layout, wall size, and test duration when comparing providers.
+
+To add the tab to a separate 3080 staging TOE, open the reviewed `.49` with
+Show Ops and Readiness, then use native **Save As** with a fresh basename in
+`projects/`. TouchDesigner may append a version number; use the actual
+basename in its title bar. Use the Textport import snippet above, then
+substitute that staging name and the verified same-folder 3080 rollback:
+
+```python
+import show_rehearsal as rehearsal
+options = dict(working_name='FlexShow-rehearsal-stage-local-3080.toe',
+               backup_path=Path(project.folder) / 'FlexShow-show-ops-local-3080.49.toe')
+print(rehearsal.preview_install(root, **options))
+```
+
+If the preview matches the intended copy, run `rehearsal.install(root, **options)`.
+Keep the generator and workers off for the first control check. Try a short
+recording, mark an issue, and export; the idle run should not count as live.
+Verify zero new recursive errors before saving the separate candidate. The
+installer does not save or retarget the launcher, and it refuses another
+machine profile, a non-local installation, or an active rehearsal.
+
 ## Rehearse a show and a recovery
 
 1. Select one geometry provider and the intended layout. Check wall width and
@@ -116,9 +166,9 @@ Neither preview nor source sync promotes a candidate automatically.
    to 3D** when the preview is good. Check the Readiness rows, then inspect
    the wall images: direction and perspective, distinct side views, usable
    seams, and no blank/stale feed or unintended duplicate plate.
-2. With the show feed stable, import `rd` and set `root` in the current
-   Textport session using the first snippet above. Start a bounded metadata
-   sample without reinstalling the panel:
+2. With the show feed stable, use the Rehearsal controls above, or import
+   `rd` and set `root` in the Textport using the first snippet above. Start a
+   bounded metadata sample without reinstalling the panel:
 
    ```python
    rd.start_rehearsal(root, seconds=120)
