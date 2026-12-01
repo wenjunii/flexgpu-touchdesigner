@@ -1,14 +1,18 @@
 """Embedded, passive operator status and bounded rehearsal sampling.
 
-No network probes, image readbacks, force cooks, subprocesses or control
-writes. Only the observer's own table is updated by the frame callback.
+No network probes, image readbacks, force cooks, subprocesses or show-control
+writes. Only an explicit export writes a local metadata report.
 """
 from __future__ import annotations
 
 from collections import Counter
 from datetime import datetime, timezone
+import json
 import math
+from pathlib import Path
+import stat
 import time
+from uuid import uuid4
 
 
 BRIDGES = {"moge2": "MOGE2_BRIDGE", "depth_anything": "DEPTH_ANYTHING_GEOMETRY_BRIDGE"}
@@ -20,7 +24,18 @@ WALLS = {
 }
 PROFILES = ("3080ti_16gb", "4090", "5090")
 INTERVAL_SECONDS = 1.0
-REPORT_VERSION = "flexgpu-show-rehearsal/v1"
+REPORT_VERSION = "flexgpu-show-rehearsal/v2"
+LIVE_CODES = ("live", "live_aux_check")
+EVENTS = {
+    "issue": "Issue noticed",
+    "standby_taken": "Standby taken",
+    "worker_restarted": "Worker restarted",
+    "returned_live": "Returned to Live",
+}
+MAX_EVENTS = 128
+REHEARSAL_PULSES = ("Rehstart", "Rehmark", "Rehexport")
+REHEARSAL_PROFILE = "3080ti_16gb"
+REHEARSAL_REPORTS = Path("runtime/validation/rehearsals")
 
 
 def _number(value):
@@ -310,8 +325,26 @@ class Rehearsal:
         self.duration = seconds
         self.started_utc = started_utc or datetime.now(timezone.utc).isoformat()
         self.rows = []
+        self.events = []
         self.ended = None
         self._last_sample = None
+
+    def elapsed(self, now):
+        return min(max(0.0, (now if self.ended is None else self.ended) - self.start), self.duration)
+
+    def recording(self, now):
+        return self.ended is None and self.start <= now < self.start + self.duration
+
+    def mark(self, now, kind):
+        if not isinstance(kind, str) or kind not in EVENTS:
+            raise ValueError("Choose a supported rehearsal event")
+        if not self.recording(now):
+            raise RuntimeError("The sampling window has closed")
+        if len(self.events) >= MAX_EVENTS:
+            raise RuntimeError("The event limit has been reached")
+        event = dict(kind=kind, elapsed_s=round(self.elapsed(now), 3))
+        self.events.append(event)
+        return dict(event)
 
     def add(self, now, status):
         if self.ended is not None:
@@ -324,21 +357,50 @@ class Rehearsal:
             self.rows.append(dict(
                 elapsed_s=round(now - self.start, 3), code=status["code"], profile=status["profile"],
                 provider=status["provider"], display_mode=status["display_mode"],
+                wall_size=status["wall_size"],
                 frame_time_ms=status["frame_time_ms"], geometry_age_ms=status["geometry_age_ms"],
                 source_frame_id=status["frame_id"], output_advancing=status["output_advancing"],
             ))
+
+    def _worker_recoveries(self):
+        # Pair markers with subsequent observations of the same run settings.
+        # A second restart, an unobserved starting setup or a setting change
+        # cannot be attributed to the earlier restart.
+        markers = [event["elapsed_s"] for event in self.events if event["kind"] == "worker_restarted"]
+        keys = ("profile", "provider", "display_mode", "wall_size")
+        for i, marked_at in enumerate(markers):
+            next_restart = markers[i + 1] if i + 1 < len(markers) else math.inf
+            before = next((row for row in reversed(self.rows) if row["elapsed_s"] <= marked_at), None)
+            live_at = None
+            if (before is not None and marked_at - before["elapsed_s"] <= 3
+                    and before["profile"] in PROFILES and before["provider"] in BRIDGES
+                    and before["display_mode"] in WALLS and all(before["wall_size"])):
+                for row in self.rows:
+                    elapsed = row["elapsed_s"]
+                    if elapsed <= marked_at:
+                        continue
+                    if elapsed >= next_restart or any(row[key] != before[key] for key in keys):
+                        break
+                    if row["code"] in LIVE_CODES:
+                        live_at = elapsed
+                        break
+            yield dict(marker_elapsed_s=marked_at, observed_live_elapsed_s=live_at,
+                       seconds_to_observed_live=None if live_at is None else round(live_at - marked_at, 3))
 
     def finish(self, now):
         if self.ended is None:
             self.ended = min(max(self.start, now), self.start + self.duration)
         ages = [r["geometry_age_ms"] for r in self.rows if r["geometry_age_ms"] is not None]
         frame_times = [r["frame_time_ms"] for r in self.rows if r["frame_time_ms"] is not None]
+        counts = Counter(r["code"] for r in self.rows)
         return dict(
             version=REPORT_VERSION, started_utc=self.started_utc, requested_duration_s=self.duration,
             elapsed_s=round(self.ended - self.start, 3), sample_count=len(self.rows),
-            state_counts=dict(Counter(r["code"] for r in self.rows)),
+            state_counts=dict(counts), observed_live_samples=sum(counts[code] for code in LIVE_CODES),
+            geometry_stale_samples=counts["geometry_stale"],
             sampled_geometry_age_p95_ms=_percentile95(ages),
             sampled_frame_interval_p95_ms=_percentile95(frame_times),
+            events=[dict(event) for event in self.events], worker_recoveries=list(self._worker_recoveries()),
             live_visual_acceptance=False, samples=list(self.rows),
         )
 
@@ -347,15 +409,27 @@ _monitor = ReadinessMonitor()
 _last_poll = None
 _status = None
 _rehearsal = None
+_rehearsal_message = ""
 
 
 def start_rehearsal(seconds=120):
-    global _rehearsal
+    global _rehearsal, _rehearsal_message
     now = time.monotonic()
     if _rehearsal is not None:
         raise RuntimeError("Finish the previous rehearsal before starting another")
     _rehearsal = Rehearsal(now, seconds)
+    _rehearsal_message = ""
     return {"status": "sampling", "duration_s": seconds}
+
+
+def rehearsal_pending():
+    return _rehearsal is not None
+
+
+def mark_rehearsal(kind):
+    if _rehearsal is None:
+        raise RuntimeError("Start a rehearsal before marking an event")
+    return _rehearsal.mark(time.monotonic(), kind)
 
 
 def finish_rehearsal():
@@ -367,9 +441,102 @@ def finish_rehearsal():
     return result
 
 
+def report_path(path, repo):
+    repo = Path(repo).resolve(strict=True)
+    runtime = repo / "runtime"
+    requested = Path(path)
+    path = requested if requested.is_absolute() else repo / requested
+    resolved = path.resolve()
+    root = runtime.resolve()
+    if (root != runtime or not resolved.is_relative_to(root) or resolved == root
+            or resolved.suffix.lower() != ".json" or resolved.exists()):
+        raise ValueError("Use a new JSON report inside this checkout's ignored runtime folder")
+    if path.absolute() != resolved:
+        raise ValueError("Report path cannot use symlinks, junctions or traversal")
+    for parent in (resolved, *resolved.parents):
+        if parent.exists():
+            flags = getattr(parent.lstat(), "st_file_attributes", 0)
+            if parent.is_symlink() or flags & getattr(stat, "FILE_ATTRIBUTE_REPARSE_POINT", 1024):
+                raise ValueError("Report path cannot use a reparse point")
+        if parent == runtime:
+            break
+    return resolved
+
+
+def export_rehearsal(path, repo):
+    """Keep the completed run in memory until the exclusive report write succeeds."""
+    global _rehearsal
+    destination = report_path(path, repo)
+    if _rehearsal is None:
+        raise RuntimeError("No rehearsal has been started")
+    report = _rehearsal.finish(time.monotonic())
+    payload = json.dumps(report, indent=2, allow_nan=False) + "\n"
+    destination.parent.mkdir(parents=True, exist_ok=True)
+    destination = report_path(destination, repo)
+    with destination.open("x", encoding="utf-8") as handle:
+        handle.write(payload)
+    _rehearsal = None
+    return dict(status="saved", report=str(destination), samples=report["sample_count"],
+                live_visual_acceptance=False)
+
+
+def rehearsal_readout(_app_seconds):
+    # The expression's absolute-time dependency refreshes the UI without
+    # another frame callback or writing into the existing Readiness table.
+    if _rehearsal is None:
+        return _rehearsal_message or "Idle — press Start Rehearsal."
+    now = time.monotonic()
+    progress = f"{len(_rehearsal.rows)} samples / {len(_rehearsal.events)} marks"
+    phase = (f"Recording {int(_rehearsal.elapsed(now))}/{_rehearsal.duration} s"
+             if _rehearsal.recording(now) else "Sampling ended — Finish & Export")
+    return f"{phase} | {progress}" + (f" | {_rehearsal_message}" if _rehearsal_message else "")
+
+
+def rehearsal_pulse(name, *, repo, project_folder, profile, duration=None, kind=None):
+    """Handle only the three explicit 3080 buttons. No other controls are written."""
+    global _rehearsal_message
+    if name not in REHEARSAL_PULSES:
+        return None
+    try:
+        right_checkout = Path(project_folder).resolve(strict=True) == Path(repo) / "projects"
+    except (OSError, TypeError, ValueError):
+        right_checkout = False
+    if profile != REHEARSAL_PROFILE or not right_checkout:
+        _rehearsal_message = "Rehearsal controls require this checkout's local 3080 project."
+    elif name == "Rehstart":
+        if rehearsal_pending():
+            _rehearsal_message = "Finish & Export the existing rehearsal first."
+        elif (seconds := _integer(duration)) is None or not 2 <= seconds <= 3600:
+            _rehearsal_message = "Choose a duration between 2 and 3600 seconds."
+        else:
+            return start_rehearsal(seconds)
+    elif not rehearsal_pending():
+        _rehearsal_message = "Start a rehearsal first."
+    elif name == "Rehmark":
+        try:
+            event = mark_rehearsal(kind)
+        except (ValueError, RuntimeError) as exc:
+            _rehearsal_message = str(exc)  # fixed messages from Rehearsal.mark
+        else:
+            _rehearsal_message = f"Marked {EVENTS[kind]} at {event['elapsed_s']:.1f} s."
+            return event
+    else:
+        stamp = datetime.now(timezone.utc).strftime("%Y%m%dT%H%M%SZ")
+        name = f"rehearsal-3080-{stamp}-{uuid4().hex[:8]}.json"
+        try:
+            saved = export_rehearsal(REHEARSAL_REPORTS / name, repo)
+        except (OSError, ValueError):
+            _rehearsal_message = "Export failed; report retained. Check the local report folder and retry."
+        else:
+            _rehearsal_message = f"Exported {name} ({saved['samples']} samples)."
+            return saved
+    return {"status": "not_applied"}
+
+
 def reset():
-    global _monitor, _last_poll, _status, _rehearsal
+    global _monitor, _last_poll, _status, _rehearsal, _rehearsal_message
     _monitor, _last_poll, _status, _rehearsal = ReadinessMonitor(), None, None, None
+    _rehearsal_message = ""
 
 
 def readout(table, key, app_seconds, playing):
@@ -379,7 +546,7 @@ def readout(table, key, app_seconds, playing):
     current = (_last_poll is not None and _status is not None and now is not None
                and stamp is not None and 0 <= now - stamp <= 3
                and 0 <= time.monotonic() - _last_poll <= 3)
-    was_live = _status is not None and _status["code"] in ("live", "live_aux_check")
+    was_live = _status is not None and _status["code"] in LIVE_CODES
     running = _known_flag(playing)
     if current and (not was_live or running is True):
         value = _cell(table, key)

@@ -22,9 +22,9 @@ The script never launches TouchDesigner or show processes. Live TouchDesigner,
 private adapter, physical sensor, dual-GPU, headset, and venue acceptance tests
 remain separate machine-local gates. It uses temporary and ignored outputs but
 never changes Git state or tracked project files.
-Quick runs maintenance, Show Readiness, and Show Ops contracts without the
-full unit suite, benchmark, or initializer smoke. The combined 5090 handoff
-contract is simulated; Quick is not release or hardware acceptance.
+Quick runs maintenance, Show Readiness, Show Ops, and Rehearsal contracts
+without the full unit suite, benchmark, or initializer smoke. The combined
+5090 handoff is simulated; Quick is not release or hardware acceptance.
 Both modes retain publication checks unless the caller
 explicitly delegates them to CI with SkipPublicSync. Optional Config runs
 read-only local diagnostics. JSON reports always enumerate unchecked areas.
@@ -589,11 +589,11 @@ try {
             throw 'Synthetic benchmark summary failed its result contract.'
         }
     } else {
-        Invoke-CheckedPython -Name 'Run quick maintenance, Show Readiness, and Show Ops contracts (not the full suite)' -Arguments @(
+        Invoke-CheckedPython -Name 'Run quick maintenance and show-control contracts (not the full suite)' -Arguments @(
             '-m', 'unittest', '-q',
             'tests.test_ci_scope', 'tests.test_local_maintenance',
             'tests.test_dependency_maintenance', 'tests.test_release_script_source',
-            'tests.test_show_readiness', 'tests.test_show_ops'
+            'tests.test_show_readiness', 'tests.test_show_ops', 'tests.test_show_rehearsal'
         )
     }
 
