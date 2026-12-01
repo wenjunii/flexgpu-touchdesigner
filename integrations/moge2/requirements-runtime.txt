@@ -5,8 +5,8 @@
 numpy==2.4.6
 # Pillow 13 contains the October 2026 security fixes and requires Python 3.11+.
 Pillow==13.0.0
-huggingface-hub==2.4.0
-opencv-python==5.0.0.93
+huggingface-hub==2.5.0
+opencv-python==5.1.0.95
 # SciPy 1.18+ also requires Python 3.12.
 scipy==1.17.1
 matplotlib==3.11.2

@@ -19,13 +19,19 @@ spec.loader.exec_module(smoke)
 
 
 class DependencyMaintenanceTests(unittest.TestCase):
-    def test_shared_hub_candidate_pin_and_documentation_are_aligned(self):
+    def test_shared_worker_pins_and_documentation_are_aligned(self):
+        expected = {"huggingface-hub": "2.5.0", "opencv-python": "5.1.0.95"}
         for provider in ("depth_anything", "moge2"):
             folder = ROOT / "integrations" / provider
-            pins = [line for line in (folder / "requirements-runtime.txt").read_text().splitlines()
-                    if line.startswith("huggingface-hub==")]
-            self.assertEqual(pins, ["huggingface-hub==2.4.0"], provider)
-            self.assertIn("huggingface-hub==2.4.0", (folder / "README.md").read_text())
+            requirements = (folder / "requirements-runtime.txt").read_text(encoding="utf-8").splitlines()
+            documentation = (folder / "README.md").read_text(encoding="utf-8")
+            for package, version in expected.items():
+                with self.subTest(provider=provider, package=package):
+                    prefix = f"{package}=="
+                    pin = prefix + version
+                    pins = [line.strip() for line in requirements if line.strip().startswith(prefix)]
+                    self.assertEqual(pins, [pin])
+                    self.assertIn(f"`{pin}`", documentation)
 
     def test_routine_numeric_limits_do_not_suppress_security_updates(self):
         source = (ROOT / ".github/dependabot.yml").read_text()
