@@ -415,6 +415,17 @@ Live matched the original single, panoramic, and artistic renders. Actual
 generated imagery, worker recovery, and physical projectors were not tested.
 The 3080 launcher still targets `.47`, and the 5090 deployment is separate.
 
+The optional [Rehearsal controls](docs/SHOW_READINESS.md#rehearsal-controls-on-the-3080)
+add **Start Rehearsal**, **Mark Event**, and **Finish & Export** to a separate
+3080 staging TOE with Readiness already installed. The local JSON includes
+sampled frame timing, stale-geometry counts, and observed time from marked
+worker restarts to advancing wall feeds. The buttons don't control the
+generator, workers, or Show Ops takes. Keep the same source and wall settings
+when comparing providers; the report is metadata, not visual acceptance.
+The local `.51` candidate passed an idle Start → Mark → Export check on
+TouchDesigner 2025.32820. No generator or geometry worker was started, and
+the candidate was not promoted to the launcher.
+
 Alternatively, presets are ready to run in place. To make an untracked local
 copy, keep it in the same directory so its relative project paths remain
 valid:
@@ -1593,11 +1604,11 @@ $env:FLEXSHOW_PYTHON = (Get-Command python).Source
 `Full` remains the default. Both modes check dependencies, compile Python,
 validate public configurations, parse PowerShell, preview the sensor wrapper,
 check TD Knowledge public wiring, and scan publication candidates/history.
-Quick runs the maintenance, Show Readiness, and Show Ops contracts; Full
-additionally runs the complete unit suite, synthetic benchmark, and
+Quick runs the maintenance, Show Readiness, Show Ops, and Rehearsal contracts.
+Full additionally runs the complete unit suite, synthetic benchmark, and
 initializer/launcher smoke. The rehearsal contracts cover stale and paused
-status, the combined staging preview, manual takes, and wall routing without
-opening a `.toe` or starting a worker.
+status, the combined staging preview, manual takes, wall routing, event
+marking, and guarded report export without opening a `.toe` or starting a worker.
 Quick never substitutes for a pre-release Full check.
 
 Each run writes pass/fail, stage timings, and an explicit `not_checked` list to

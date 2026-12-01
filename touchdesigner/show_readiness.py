@@ -3,13 +3,14 @@ from __future__ import annotations
 
 import json
 from pathlib import Path
-import stat
 
 try:
     import runtime_pipeline as rp
+    import show_readiness_runtime as runtime_source
     from streamdiffusion_host_runtime import machine_tag
 except ImportError:
     from touchdesigner import runtime_pipeline as rp
+    from touchdesigner import show_readiness_runtime as runtime_source
     from touchdesigner.streamdiffusion_host_runtime import machine_tag
 
 
@@ -169,34 +170,18 @@ def start_rehearsal(root, seconds=120):
     return _owned(root).op("readiness_runtime").module.start_rehearsal(seconds)
 
 
-def _report_path(path, repo):
-    runtime = repo / "runtime"
-    requested = Path(path)
-    path = requested if requested.is_absolute() else repo / requested
-    resolved = path.resolve()
-    root = runtime.resolve()
-    if (root != runtime or not resolved.is_relative_to(root) or resolved == root
-            or resolved.suffix.lower() != ".json" or resolved.exists()):
-        raise ValueError("Use a new JSON report inside this checkout's ignored runtime folder")
-    # Refuse any traversed aliases, including a junction resolving elsewhere
-    # inside runtime; report output must not use an existing alias path.
-    if path.absolute() != resolved:
-        raise ValueError("Report path cannot use symlinks, junctions or traversal")
-    for parent in (resolved, *resolved.parents):
-        if parent.exists():
-            flags = getattr(parent.lstat(), "st_file_attributes", 0)
-            if parent.is_symlink() or flags & getattr(stat, "FILE_ATTRIBUTE_REPARSE_POINT", 1024):
-                raise ValueError("Report path cannot use a reparse point")
-        if parent == runtime:
-            break
-    return resolved
+_report_path = runtime_source.report_path
 
 
 def save_rehearsal(root, report_path):
     """Finish and write only an explicitly requested ignored report (no media)."""
-    path = _report_path(report_path, Path(__file__).resolve().parents[1])
-    observer = _owned(root)
-    report = observer.op("readiness_runtime").module.finish_rehearsal()
+    repo = Path(__file__).resolve().parents[1]
+    path = _report_path(report_path, repo)
+    module = _owned(root).op("readiness_runtime").module
+    if hasattr(module, "export_rehearsal"):
+        return module.export_rehearsal(path, repo)
+    # Older saved Readiness observers still expose the Textport workflow.
+    report = module.finish_rehearsal()
     path.parent.mkdir(parents=True, exist_ok=True)
     with path.open("x", encoding="utf-8") as handle:
         json.dump(report, handle, indent=2, allow_nan=False)
