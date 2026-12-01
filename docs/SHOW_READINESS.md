@@ -64,15 +64,21 @@ while troubleshooting.
 
 ## Prepare a later 5090 update
 
-For preparation only, review the source commit and run
-`.\scripts\Test-FlexShowRelease.ps1 -Mode Quick` on the current checkout. It
-includes the combined staging preview and simulated 5090 readiness/recovery
-for both providers and all three wall modes. It does not require or test the GPU.
+This handoff builds on the combined Readiness/Show Ops preview (PR #41),
+the Rehearsal controls (PR #43), and the reviewed worker pins (PR #42).
+Review source and run `.\scripts\Test-FlexShowRelease.ps1 -Mode Quick`
+during preparation. Quick exercises the complete staged preview and simulated
+5090 recovery without opening a TOE or testing the GPU. Nothing in this
+runbook should be applied to the 5090 until the rollout is authorized.
 
-When the 5090 update is authorized, fetch the reviewed source into the 5090's
-own checkout. Fast-forward a clean compatible branch; stop for review if
-there is local work or the branch has diverged. Preserve the accepted 5090
-TOE and launcher; do not copy the 3080 `.48` or `.49`, configs, or private inputs.
+### Stage the controls with the existing workers
+
+When authorized, use the 5090's own checkout and sync reviewed source that
+contains these three merges and `show_rehearsal.preview_5090_handoff`.
+Fast-forward only a clean compatible branch; stop for review if local work
+or divergence is present. Preserve the accepted 5090 TOE, launcher, local
+profile, installed environments, and venue settings. Do not copy the 3080
+TOEs (including `.51`), configs, private inputs, or reports to this machine.
 
 On the 5090, use native **Save As** to make a separate, same-folder staging
 TOE with `5090` in its name. Leave audio muted and generation stopped. Use the
@@ -81,38 +87,83 @@ the actual accepted 5090 rollback file:
 
 ```python
 import show_ops as ops
+import show_rehearsal as rehearsal
 options = dict(expected_profile='5090',
-               working_name='FlexShow-readiness-show-ops-stage-local-5090.toe',
+               working_name='FlexShow-show-stage-local-5090.toe',
                backup_path=Path(project.folder) / 'FlexShow-accepted-local-5090.toe')
-print(ops.preview_handoff(root, **options))
+print(rehearsal.preview_5090_handoff(root, **options))
 ```
 
-The combined preview runs both installers' guards: exact staging identity,
-same-folder rollback, main Show Control and both geometry bridge profiles,
-the existing generator host, the local installation role, the original wall
-TOPs, and ownership of both sets of controls. A rejection by either guard is
-a stop signal before any install. The preview does not create operators,
-start workers, save, or validate the physical GPU, license, or wall content.
-For Readiness alone, `rd.preview_install(root, **options)` remains available.
+Use the actual versioned staging basename shown by TouchDesigner, not its
+unnumbered companion. The preview checks the exact stage, same-folder 5090
+rollback, main Show Control and both geometry bridge profiles, existing
+generator host, local installation role, original wall TOPs, and ownership
+of all three sets of controls. `add_rehearsal_after_readiness` means the
+observer has to be installed first. `worker_candidates.status=deferred`
+means no environment was installed, audited, or activated. A rejection stops
+the rollout before installation. The preview does not create operators,
+start workers, save, or verify a physical GPU, license, or wall feed. The
+original two-panel `ops.preview_handoff(root, **options)` remains available.
 
 Only after review and explicit approval, use `rd.install(root, **options)`
-for a missing Readiness tab and `ops.install(root, **options)` for a missing
-Show Ops bank. Use the **same** staging options for both. Verify existing
-managed controls instead of reinstalling them blindly. Each installer
-rechecks its own guards; do not save a partial install if either fails.
+for missing Readiness and `ops.install(root, **options)` for missing Show Ops.
+Then run `rehearsal.preview_install(root, **options)` and, if requested and
+missing, `rehearsal.install(root, **options)`. Use the **same** options for all
+three. Verify existing managed controls instead of reinstalling them blindly.
+Do not save a partial install if any guard or build fails.
 
-Save a new 5090 candidate, cold-reopen it, and check the seven Readiness
-fields, all three Show Ops takes, the configured per-wall TOP sizes, and
-recursive errors/warnings. Keep the old Perform Mode, projector mappings,
-and launcher unchanged until real-feed and recovery rehearsal is accepted.
-Neither preview nor source sync promotes a candidate automatically.
+Save a new 5090 candidate and cold-reopen it before changing worker packages.
+Check recursive errors, the seven Readiness fields, all three Show Ops takes,
+and the configured single and triple-wall TOP sizes. With the timeline running
+but generation and audio off, use Start, Mark, and Finish & Export. Confirm a
+local `rehearsal-5090-*.json` is created and that an idle run is not labeled
+live. Keep the current launcher, Perform Mode, and projector mappings intact.
+
+### Review the worker pins separately
+
+The reviewed PR #42 pins are OpenCV 5.1.0.95 and Hugging Face Hub 2.5.0 for
+both providers, and Transformers 5.24.1 for Depth Anything. The 3080 offline
+checks are not 5090 acceptance. Pulling source does not install any package.
+The installers' previews identify the local Python 3.11 and CUDA 12.8 wheel
+targets; check those against the destination before installing.
+
+On the 5090, at a later approved maintenance window, preview the two fresh
+candidate names first. Add `-Install` only then; do not use `-DownloadModel`
+if the existing verified model is available. Do not reinstall into the
+working environment or copy a 3080 venv.
+
+```powershell
+.\scripts\Initialize-MoGe2.ps1 -CandidateName 5090-dec2026-review
+.\scripts\Initialize-DepthAnything.ps1 -CandidateName 5090-dec2026-review
+
+# After the separate installs, audit without starting workers:
+$moge = (Resolve-Path .\.venv\moge2-candidate-5090-dec2026-review\Scripts\python.exe).Path
+$depth = (Resolve-Path .\.venv\depth-anything-candidate-5090-dec2026-review\Scripts\python.exe).Path
+.\scripts\Test-WorkerCandidate.ps1 -Provider moge2 -Profile 5090 -WorkerPython $moge -AuditOnly
+.\scripts\Test-WorkerCandidate.ps1 -Provider depth_anything -Profile 5090 -WorkerPython $depth -AuditOnly
+```
+
+The current `-RunGpuSmoke` contract is 3080-only; do not use it to certify
+the 5090. For a later live test, use the 5090's own GPU index and an explicit
+`-WorkerPython` override for **one provider at a time**, without changing the
+saved launcher. Follow the existing [5090 geometry start order](5090_MIGRATION.md#rebuild-inference-environments)
+using the staging TOE and the destination's port and profile settings. Add
+`-WorkerPython $moge` to `Start-MoGe2Worker.ps1` or `-WorkerPython $depth` to
+`Start-DepthAnythingGeometryWorker.ps1`. Leave the separate audience-camera
+worker unchanged. Keep the trusted generator and downstream output mappings
+as they were. Compare the accepted worker against its candidate in the staging
+TOE. Verify synchronized freshness, original render and program TOPs in
+single, panoramic, and artistic layouts, manual Standby and recovery, and a
+sustained thermal soak. Keep the accepted TOE and worker paths as rollback;
+switch back to those if any gate fails. No preview, source sync, or audit
+promotes a candidate automatically.
 
 ## Rehearsal controls on the 3080
 
 Use **SHOW_CONTROL → Rehearsal** to record without opening the Textport.
-This is an optional 3080-only add-on to the existing Readiness observer. It
-does not change Show Ops, the original wall feeds, timing, audio, or workers.
-The combined 5090 handoff above does not install this tab.
+This is an optional add-on to the existing Readiness observer. It defaults
+to the 3080; only an explicit, guarded [5090 staging install](#prepare-a-later-5090-update)
+enables it there. It does not change Show Ops, wall feeds, timing, audio, or workers.
 
 1. With the timeline running, set **Rehearsal Length** (default 120 seconds)
    and press **Start Rehearsal**. Check that the sample count rises. Pausing

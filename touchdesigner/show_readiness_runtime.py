@@ -10,6 +10,7 @@ from datetime import datetime, timezone
 import json
 import math
 from pathlib import Path
+import re
 import stat
 import time
 from uuid import uuid4
@@ -35,6 +36,7 @@ EVENTS = {
 MAX_EVENTS = 128
 REHEARSAL_PULSES = ("Rehstart", "Rehmark", "Rehexport")
 REHEARSAL_PROFILE = "3080ti_16gb"
+REHEARSAL_MACHINE_TAGS = {REHEARSAL_PROFILE: "3080", "5090": "5090"}
 REHEARSAL_REPORTS = Path("runtime/validation/rehearsals")
 
 
@@ -492,8 +494,25 @@ def rehearsal_readout(_app_seconds):
     return f"{phase} | {progress}" + (f" | {_rehearsal_message}" if _rehearsal_message else "")
 
 
-def rehearsal_pulse(name, *, repo, project_folder, profile, duration=None, kind=None):
-    """Handle only the three explicit 3080 buttons. No other controls are written."""
+def _rehearsal_project_matches(project_name, expected_profile, machine_tag):
+    # The saved 3080 v1 pulse DAT did not pass a basename. Keep that exact
+    # invocation working, but never allow a 5090 callback without a live tag.
+    if project_name is None:
+        return expected_profile == REHEARSAL_PROFILE
+    if (not isinstance(project_name, str) or Path(project_name).name != project_name
+            or not project_name.lower().endswith(".toe")):
+        return False
+    # Same filename token rules as the installer, without importing checkout
+    # code into the embedded DAT on a cold open.
+    tags = {"3080" if part == "3080ti" else part
+            for part in re.split(r"[-_.]", project_name.lower())
+            if part in ("3080", "3080ti", "4090", "5090")}
+    return tags == {machine_tag}
+
+
+def rehearsal_pulse(name, *, repo, project_folder, profile, duration=None, kind=None,
+                    expected_profile=REHEARSAL_PROFILE, project_name=None):
+    """Handle only explicit buttons bound to the installer-selected machine."""
     global _rehearsal_message
     if name not in REHEARSAL_PULSES:
         return None
@@ -501,8 +520,10 @@ def rehearsal_pulse(name, *, repo, project_folder, profile, duration=None, kind=
         right_checkout = Path(project_folder).resolve(strict=True) == Path(repo) / "projects"
     except (OSError, TypeError, ValueError):
         right_checkout = False
-    if profile != REHEARSAL_PROFILE or not right_checkout:
-        _rehearsal_message = "Rehearsal controls require this checkout's local 3080 project."
+    tag = REHEARSAL_MACHINE_TAGS.get(expected_profile)
+    if (tag is None or profile != expected_profile or not right_checkout
+            or not _rehearsal_project_matches(project_name, expected_profile, tag)):
+        _rehearsal_message = "Rehearsal controls require their installed machine profile and local project."
     elif name == "Rehstart":
         if rehearsal_pending():
             _rehearsal_message = "Finish & Export the existing rehearsal first."
@@ -522,7 +543,7 @@ def rehearsal_pulse(name, *, repo, project_folder, profile, duration=None, kind=
             return event
     else:
         stamp = datetime.now(timezone.utc).strftime("%Y%m%dT%H%M%SZ")
-        name = f"rehearsal-3080-{stamp}-{uuid4().hex[:8]}.json"
+        name = f"rehearsal-{tag}-{stamp}-{uuid4().hex[:8]}.json"
         try:
             saved = export_rehearsal(REHEARSAL_REPORTS / name, repo)
         except (OSError, ValueError):

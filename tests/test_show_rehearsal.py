@@ -153,17 +153,41 @@ class PulseTests(unittest.TestCase):
         self.assertEqual(target.read_text(encoding="utf-8"), "keep")
         self.assertTrue(runtime.rehearsal_pending())
 
+    def test_5090_buttons_require_explicit_binding_and_export_a_separate_report(self):
+        options = dict(profile="5090", expected_profile="5090", project_name="show-stage-local-5090.1.toe")
+        with patch.object(runtime.time, "monotonic", return_value=0):
+            for invalid in (
+                dict(expected_profile="3080ti_16gb"), dict(profile="3080ti_16gb"),
+                dict(project_name=None), dict(project_name="show-local-3080.toe"),
+                dict(project_name="show-3080-5090.toe"), dict(project_folder=self.repo),
+            ):
+                with self.subTest(invalid=invalid):
+                    self.assertEqual(self.pulse("Rehstart", duration=15, **dict(options, **invalid))["status"],
+                                     "not_applied")
+                    self.assertFalse(runtime.rehearsal_pending())
+            self.assertEqual(self.pulse("Rehstart", duration=15, **options)["status"], "sampling")
+        runtime._rehearsal.add(0, sample(profile="5090"))
+        with patch.object(runtime.time, "monotonic", return_value=3):
+            self.assertEqual(self.pulse("Rehmark", kind="issue", **options)["kind"], "issue")
+            self.assertFalse((self.repo / "runtime").exists())
+            result = self.pulse("Rehexport", **options)
+        report = Path(result["report"])
+        self.assertEqual(report.parent, self.repo / runtime.REHEARSAL_REPORTS)
+        self.assertRegex(report.name, r"^rehearsal-5090-\d{8}T\d{6}Z-[0-9a-f]{8}\.json$")
+        self.assertEqual(json.loads(report.read_text(encoding="utf-8"))["samples"][0]["profile"], "5090")
+
 
 class InstallerTests(unittest.TestCase):
-    def stage(self):
+    def stage(self, profile="3080ti_16gb"):
         temp = tempfile.TemporaryDirectory()
         self.addCleanup(temp.cleanup)
         repo = Path(temp.name).resolve()
         folder = repo / "projects"
         folder.mkdir()
-        stage = folder / "FlexShow-rehearsal-stage-local-3080.toe"
-        backup = folder / "FlexShow-show-ops-local-3080.49.toe"
-        wrong = folder / "FlexShow-show-ops-local-5090.toe"
+        tag = runtime.REHEARSAL_MACHINE_TAGS[profile]
+        stage = folder / f"FlexShow-rehearsal-stage-local-{tag}.toe"
+        backup = folder / f"FlexShow-accepted-local-{tag}.toe"
+        wrong = folder / f"FlexShow-other-local-{'5090' if tag == '3080' else '3080'}.toe"
         for path in (stage, backup, wrong):
             path.write_bytes(bytes(1024))
         project = SimpleNamespace(name=stage.name, folder=str(folder))
@@ -173,20 +197,26 @@ class InstallerTests(unittest.TestCase):
         ops = {"readiness_runtime": dat, "readiness_callbacks": object(), "STATUS": object()}
         observer = SimpleNamespace(path=observer_path, op=ops.get, fetch=lambda *_: readiness.OWNER)
         show = SimpleNamespace(path=SCOPE + "/SHOW_CONTROL", customPages=[], par=SimpleNamespace(
-            Qualityprofile=par("3080ti_16gb"), Experience=par("installation")))
-        adapter = dict({name: SimpleNamespace(par=SimpleNamespace(Profile=par("3080ti_16gb")))
+            Qualityprofile=par(profile), Experience=par("installation"), Wallwidth=par(1920), Wallheight=par(1080)))
+        adapter = dict({name: SimpleNamespace(par=SimpleNamespace(Profile=par(profile)))
                         for name in readiness.GEOMETRY_BRIDGES}, STREAMDIFFUSION_HOST=object())
         role = SimpleNamespace(par=SimpleNamespace(Mode=par("local")))
         pipe = {"SHOW_CONTROL": show, readiness.NODE: observer, "ROLE_BRIDGE": role,
                 "SOURCES/STREAMDIFFUSION_ADAPTER": SimpleNamespace(op=adapter.get)}
-        root = SimpleNamespace(path=ROOT, op={"WORKING_PIPELINE": SimpleNamespace(op=pipe.get)}.get)
+        for surface in controls.ops.SURFACES:
+            for name in controls.ops.live_routes(surface):
+                pipe[name] = SimpleNamespace(family="TOP")
+        root = SimpleNamespace(path=ROOT, op={"WORKING_PIPELINE": SimpleNamespace(path=SCOPE, op=pipe.get)}.get)
         for mock in (patch.object(controls, "_checkout", return_value=repo),
                      patch.object(controls.rp, "_symbol", return_value=project)):
             mock.start()
             self.addCleanup(mock.stop)
+        options = dict(backup_path=backup, working_name=stage.name)
+        if profile != "3080ti_16gb":
+            options["expected_profile"] = profile
         return SimpleNamespace(root=root, dat=dat, show=show, role=role, wrong=wrong, ops=ops,
-                               observer=observer, project=project, repo=repo,
-                               options=dict(backup_path=backup, working_name=stage.name))
+                               observer=observer, project=project, repo=repo, pipe=pipe, adapter=adapter,
+                               options=options)
 
     def test_preview_is_read_only_and_refuses_unowned_or_wrong_stage(self):
         f = self.stage()
@@ -223,8 +253,54 @@ class InstallerTests(unittest.TestCase):
                 controls.install(f.root, **f.options)
             write.assert_not_called()
 
+    def test_5090_handoff_previews_all_three_and_keeps_environments_deferred(self):
+        f = self.stage("5090")
+        with patch.object(controls.rp, "_ensure") as build:
+            result = controls.preview_5090_handoff(f.root, **f.options)
+            self.assertEqual(result["readiness"]["action"], "refresh_existing")
+            self.assertEqual(result["show_ops"]["action"], "add_show_ops")
+            self.assertEqual(len(result["show_ops"]["outputs"]), 4)
+            self.assertEqual(result["rehearsal"]["action"], "add_rehearsal_tab")
+            self.assertEqual(result["worker_candidates"], dict(status="deferred", providers=("moge2", "depth_anything"),
+                                                               installed=False, audited=False, activated=False))
+            for flag in ("applied", "saved", "models_started", "projector_mapping_changed", "live_visual_acceptance",
+                         "launcher_changed", "worker_environments_changed"):
+                self.assertIs(result[flag], False)
+            with patch.dict(f.pipe, {readiness.NODE: None}):
+                first = controls.preview_5090_handoff(f.root, **f.options)
+                self.assertEqual(first["readiness"]["action"], "add_readiness_tab")
+                self.assertEqual(first["rehearsal"]["action"], "add_rehearsal_after_readiness")
+                with self.assertRaisesRegex(ValueError, "verify Show Readiness"):
+                    controls.install(f.root, **f.options)
+            self.assertEqual(f.dat.text, "v1")
+            self.assertEqual(f.show.customPages, [])
+            build.assert_not_called()
+
+    def test_5090_handoff_refuses_wrong_machine_and_existing_user_controls_before_any_install(self):
+        f = self.stage("5090")
+        with patch.object(controls.rp, "_ensure") as build:
+            with self.assertRaisesRegex(ValueError, "explicit 5090"):
+                controls.preview_5090_handoff(f.root, **dict(f.options, expected_profile="3080ti_16gb"))
+            with self.assertRaises(ValueError):
+                controls.preview_5090_handoff(f.root, **dict(f.options, backup_path=f.wrong))
+            with self.assertRaises(ValueError):
+                controls.preview_5090_handoff(f.root, **dict(f.options, working_name="other-5090.toe"))
+            bridge = f.adapter[readiness.GEOMETRY_BRIDGES[0]]
+            with patch.object(bridge.par, "Profile", par("3080ti_16gb")):
+                with self.assertRaisesRegex(ValueError, readiness.GEOMETRY_BRIDGES[0]):
+                    controls.preview_5090_handoff(f.root, **f.options)
+            f.show.customPages.append(SimpleNamespace(name=controls.PAGE))
+            with self.assertRaisesRegex(RuntimeError, "user owned"):
+                controls.preview_5090_handoff(f.root, **f.options)
+            build.assert_not_called()
+
     def test_install_only_adds_the_owned_page_and_its_pulse_handler(self):
-        f = self.stage()
+        for profile in ("3080ti_16gb", "5090"):
+            with self.subTest(profile=profile):
+                self._assert_install_only_adds_owned_controls(profile)
+
+    def _assert_install_only_adds_owned_controls(self, profile):
+        f = self.stage(profile)
         f.dat.module = runtime
         callback = Mock(text="")
         new = SimpleNamespace(readOnly=False, menuNames=list(runtime.EVENTS))
@@ -244,6 +320,7 @@ class InstallerTests(unittest.TestCase):
         self.assertFalse(result["routes_changed"])
         self.assertFalse(result["saved"])
         self.assertFalse(result["models_started"])
+        self.assertEqual(result["profile"], profile)
 
         stub = Mock()
         env = dict(op={f.dat.path: SimpleNamespace(module=stub)}.get, project=f.project)
@@ -254,7 +331,8 @@ class InstallerTests(unittest.TestCase):
                                      ("Rehexport", None, None)):
             env["onPulse"](SimpleNamespace(name=name, owner=f.show))
             stub.rehearsal_pulse.assert_called_with(name, repo=str(f.repo), project_folder=f.project.folder,
-                                                  profile="3080ti_16gb", duration=duration, kind=kind)
+                                                  profile=profile, expected_profile=profile,
+                                                  project_name=f.project.name, duration=duration, kind=kind)
         env["onPulse"](SimpleNamespace(name="Opsstandby"))
         self.assertEqual(stub.rehearsal_pulse.call_count, 3)
 
