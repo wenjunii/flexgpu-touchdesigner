@@ -402,7 +402,9 @@ For a later 5090 sync, use the [guarded handoff](docs/SHOW_READINESS.md#prepare-
 on the workstation's own staging TOE. `show_rehearsal.preview_5090_handoff`
 checks Readiness, Show Ops, and Rehearsal together without installing them.
 Rehearse those controls with the current workers before testing the updated
-worker pins in separate 5090 candidate environments. The 3080 TOEs and the
+worker pins in separate 5090 candidate environments. Compare each accepted
+worker with its candidate using v2 reports from the same 5090 staging TOE and
+`Compare-FlexShowRehearsals.ps1 -ExpectedProfile 5090`. The 3080 assets and the
 5090's accepted launcher and installed environments are not replaced.
 
 The optional [Show Ops program feeds](docs/SHOW_READINESS.md#manual-audience-program-and-wall-setup)

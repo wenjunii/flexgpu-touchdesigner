@@ -63,6 +63,26 @@ class ComparisonTests(unittest.TestCase):
                 self.assertIn(reason, " ".join(result["reasons"]))
                 self.assertEqual(result["deltas"], {})
 
+    def test_5090_handoff_compares_same_provider_and_refuses_other_profiles(self):
+        for provider in runtime.BRIDGES:
+            with self.subTest(provider=provider):
+                baseline = rehearsal(profile="5090", provider=provider, restart=5.25, recovered=10)
+                candidate = rehearsal(profile="5090", provider=provider, restart=5.25, recovered=8)
+                result = tool.compare(baseline, candidate, expected_profile="5090")
+                self.assertEqual(result["expected_profile"], "5090")
+                self.assertEqual(result["status"], "comparable")
+                self.assertEqual(result["comparison"], "same_provider")
+                self.assertEqual(result["deltas"]["single_restart_recovery_s"], -2)
+                self.assertFalse(result["live_visual_acceptance"])
+
+                laptop = rehearsal(profile="3080ti_16gb", provider=provider, restart=5.25, recovered=8)
+                for a, b in ((baseline, laptop), (laptop, laptop)):
+                    rejected = tool.compare(a, b, allow_provider_change=True, expected_profile="5090")
+                    self.assertEqual(rejected["status"], "review_needed")
+                    self.assertEqual(rejected["deltas"], {})
+                    self.assertIn("Candidate: recorded GPU profile does not match expected 5090.",
+                                  rejected["reasons"])
+
     def test_mixed_unknown_and_idle_runs_cannot_qualify(self):
         a, mixed = rehearsal(), rehearsal()
         mixed["samples"][-1]["wall_size"] = [1280, 720]
@@ -171,6 +191,11 @@ class CliTests(unittest.TestCase):
         result = subprocess.run(cmd + ["-AllowProviderChange"], **settings)
         self.assertEqual(result.returncode, 0, result.stderr)
         self.assertEqual(json.loads(result.stdout)["comparison"], "provider_ab")
+        result = subprocess.run(cmd + ["-AllowProviderChange", "-ExpectedProfile", "5090"], **settings)
+        self.assertEqual(result.returncode, 1, result.stderr)
+        guarded = json.loads(result.stdout)
+        self.assertEqual(guarded["expected_profile"], "5090")
+        self.assertEqual(guarded["deltas"], {})
 
 
 if __name__ == "__main__":
