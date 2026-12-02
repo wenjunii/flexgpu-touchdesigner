@@ -257,6 +257,43 @@ Only promote a rehearsal copy to the launcher once it has passed the user's
 visual and recovery checks. Keep TOEs, calibration, recordings and rehearsal
 reports out of Git.
 
+## Compare two rehearsal exports
+
+Run the read-only comparison from PowerShell. Substitute two actual v2 reports
+from the same workstation. If comparing MoGe-2 against Depth Anything, run
+each separately and keep the generator source, input resolution, wall layout,
+wall size, and rehearsal actions the same.
+
+```powershell
+.\scripts\Compare-FlexShowRehearsals.ps1 `
+  -Baseline .\runtime\validation\rehearsals\moge2-3080.json `
+  -Candidate .\runtime\validation\rehearsals\depth-anything-3080.json `
+  -AllowProviderChange
+```
+
+For two runs with the same provider, omit `-AllowProviderChange`. The tool
+reports sample coverage, fractions of observed live and stale samples, sampled
+frame interval and geometry age p95, and each marked restart's time to an
+observed live sample. Change is candidate minus baseline. An unobserved
+recovery stays unknown. It shows a recovery delta only for one measured restart
+in each run; check multi-restart results individually.
+
+Changes are suppressed when a recorded profile, wall layout or size differs,
+settings change during a run, restart counts differ, or either run never
+observed live wall feeds. Use at least 20 samples and 80% coverage (roughly one
+sample per second) in both runs; the shorter elapsed window must be at least 90%
+of the longer one. Each timing delta needs at least 20 measured values per run.
+These are comparison gates, not acceptance thresholds. Different GPU profile
+labels cannot be compared, even with `-AllowProviderChange`.
+
+Add `-Json` for a metadata-only summary on stdout. Status codes: `0` comparable,
+`1` review needed (shows values without deltas), `2` invalid or missing input.
+The script doesn't change either report, write files, open a TOE, or start a
+worker. Export a new report if you only have a v1 file. The measurements don't
+verify identical source content or generator settings, prove actual downtime,
+or replace inspection of wall visuals and a thermal soak. Keep reports and any
+redirected summary in local ignored storage.
+
 ## Manual audience program and wall setup
 
 The optional **Show Ops** tab on main `SHOW_CONTROL` controls a separate

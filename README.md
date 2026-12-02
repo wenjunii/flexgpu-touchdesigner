@@ -427,6 +427,11 @@ The local `.51` candidate passed an idle Start → Mark → Export check on
 TouchDesigner 2025.32820. No generator or geometry worker was started, and
 the candidate was not promoted to the launcher.
 
+Use [`Compare-FlexShowRehearsals.ps1`](docs/SHOW_READINESS.md#compare-two-rehearsal-exports)
+to compare two local v2 reports without opening TouchDesigner. It shows sampled
+timing, stale geometry, and observed recovery, withholds deltas when the runs
+aren't comparable, and leaves the input reports and workstation settings alone.
+
 Alternatively, presets are ready to run in place. To make an untracked local
 copy, keep it in the same directory so its relative project paths remain
 valid:
@@ -1610,7 +1615,8 @@ Quick runs the maintenance, Show Readiness, Show Ops, and Rehearsal contracts.
 Full additionally runs the complete unit suite, synthetic benchmark, and
 initializer/launcher smoke. The rehearsal contracts cover stale and paused
 status, the combined staging preview, manual takes, wall routing, event
-marking, and guarded report export without opening a `.toe` or starting a worker.
+marking, guarded report export, and offline comparison without opening a `.toe`
+or starting a worker.
 Quick never substitutes for a pre-release Full check.
 
 Each run writes pass/fail, stage timings, and an explicit `not_checked` list to
