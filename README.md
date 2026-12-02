@@ -398,11 +398,12 @@ TOP at 1920×1080; `.47` remains the accepted launcher target. This was an idle
 check with no private generator or real geometry worker running, not a visual
 or recovery acceptance test. Only the source and runbook are shared.
 
-For a later 5090 sync, use the [combined read-only preview](docs/SHOW_READINESS.md#prepare-a-later-5090-update)
-on the workstation's own staging TOE. `show_ops.preview_handoff` checks both
-Readiness and Show Ops against the exact open file, same-machine rollback, and
-existing 5090 profiles before either installer runs. The 3080 rehearsal TOEs
-and launcher are not part of that update.
+For a later 5090 sync, use the [guarded handoff](docs/SHOW_READINESS.md#prepare-a-later-5090-update)
+on the workstation's own staging TOE. `show_rehearsal.preview_5090_handoff`
+checks Readiness, Show Ops, and Rehearsal together without installing them.
+Rehearse those controls with the current workers before testing the updated
+worker pins in separate 5090 candidate environments. The 3080 TOEs and the
+5090's accepted launcher and installed environments are not replaced.
 
 The optional [Show Ops program feeds](docs/SHOW_READINESS.md#manual-audience-program-and-wall-setup)
 offer one-button manual Standby, labeled wall test cards, and an explicit

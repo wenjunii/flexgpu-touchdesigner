@@ -24,7 +24,8 @@ remain separate machine-local gates. It uses temporary and ignored outputs but
 never changes Git state or tracked project files.
 Quick runs maintenance, Show Readiness, Show Ops, and Rehearsal contracts
 without the full unit suite, benchmark, or initializer smoke. The combined
-5090 handoff is simulated; Quick is not release or hardware acceptance.
+three-panel 5090 handoff keeps worker changes deferred and is simulated;
+Quick is not release or hardware acceptance.
 Both modes retain publication checks unless the caller
 explicitly delegates them to CI with SkipPublicSync. Optional Config runs
 read-only local diagnostics. JSON reports always enumerate unchecked areas.
