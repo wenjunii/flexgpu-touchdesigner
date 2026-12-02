@@ -1,0 +1,253 @@
+"""Compare two local FlexGPU v2 rehearsal reports without opening TouchDesigner."""
+from __future__ import annotations
+
+import argparse
+import json
+import math
+from pathlib import Path
+import sys
+
+if not __package__:
+    sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
+
+from touchdesigner import show_readiness_runtime as runtime
+
+
+MAX_BYTES = 4 * 1024 * 1024
+MIN_SAMPLES = 20
+MIN_COVERAGE_PCT = 80
+MIN_DURATION_RATIO = 0.90
+SETTINGS = ("profile", "provider", "display_mode", "wall_size")
+SETTING_LABELS = ("GPU profile", "geometry provider", "wall layout", "wall resolution")
+TIMING_FIELDS = (
+    ("frame_time_ms", "sampled_frame_interval_p95_ms", "Frame interval p95 (ms)"),
+    ("geometry_age_ms", "sampled_geometry_age_p95_ms", "Geometry age p95 (ms)"),
+)
+LIMITATIONS = (
+    "Frame timing, freshness, and recovery are sampled metadata, not exact downtime or GPU latency.",
+    "Use the same source, generator settings, and rehearsal actions. Reports cannot verify those, wall visuals, or thermal performance.",
+)
+
+
+class ReportError(ValueError):
+    """Invalid input; messages must not reproduce local paths or report contents."""
+
+
+def _number(value, label, *, maximum=math.inf, nullable=False):
+    if value is None and nullable:
+        return None
+    if type(value) in (int, float) and 0 <= value <= maximum:
+        try:
+            if math.isfinite(value):
+                return float(value)
+        except OverflowError:
+            pass
+    raise ReportError(f"Invalid {label}.")
+
+
+def _choice(value, choices, label):
+    if isinstance(value, str) and (value == "unknown" or value in choices):
+        return value
+    raise ReportError(f"Invalid {label}.")
+
+
+def _row(value, elapsed, previous):
+    if not isinstance(value, dict) or not isinstance(value.get("code"), str) or not value["code"]:
+        raise ReportError("Invalid readiness sample.")
+    stamp = _number(value.get("elapsed_s"), "sample time", maximum=elapsed)
+    # The recorder emits at most one sample per second and rounds timestamps.
+    if previous is not None and stamp - previous < runtime.INTERVAL_SECONDS - 0.00101:
+        raise ReportError("Sample times are out of order or too close together.")
+    size = value.get("wall_size")
+    if (not isinstance(size, list) or len(size) != 2
+            or any(v is not None and (type(v) is not int or not 0 <= v <= 65536) for v in size)):
+        raise ReportError("Invalid sampled wall resolution.")
+    return dict(
+        elapsed_s=stamp, code=value["code"], wall_size=tuple(size),
+        profile=_choice(value.get("profile"), runtime.PROFILES, "GPU profile"),
+        provider=_choice(value.get("provider"), runtime.BRIDGES, "geometry provider"),
+        display_mode=_choice(value.get("display_mode"), runtime.WALLS, "wall layout"),
+        **{key: _number(value.get(key), label, nullable=True) for key, _, label in TIMING_FIELDS},
+    )
+
+
+def summarize(report):
+    """Recalculate metrics from validated samples and marks, not cached totals."""
+    if not isinstance(report, dict) or report.get("version") != runtime.REPORT_VERSION:
+        raise ReportError("Expected a FlexGPU v2 rehearsal report. Export a new rehearsal if needed.")
+    if report.get("live_visual_acceptance") is not False:
+        raise ReportError("Expected a metadata-only rehearsal report.")
+    duration = report.get("requested_duration_s")
+    if type(duration) is not int or not 2 <= duration <= 3600:
+        raise ReportError("Invalid requested rehearsal duration.")
+    elapsed = _number(report.get("elapsed_s"), "elapsed rehearsal time", maximum=duration)
+    rows, events = report.get("samples"), report.get("events")
+    count = report.get("sample_count")
+    if (not isinstance(rows, list) or type(count) is not int
+            or count != len(rows) or count > math.ceil(duration / runtime.INTERVAL_SECONDS)):
+        raise ReportError("Invalid rehearsal sample count.")
+    if not isinstance(events, list) or len(events) > runtime.MAX_EVENTS:
+        raise ReportError("Invalid rehearsal event count.")
+
+    run = runtime.Rehearsal(0, duration)
+    previous = None
+    for value in rows:
+        sample = _row(value, elapsed, previous)
+        run.rows.append(sample)
+        previous = sample["elapsed_s"]
+
+    previous = 0
+    for event in events:
+        kind = event.get("kind") if isinstance(event, dict) else None
+        if not isinstance(kind, str) or kind not in runtime.EVENTS:
+            raise ReportError("Invalid rehearsal event kind.")
+        stamp = _number(event.get("elapsed_s"), "event time", maximum=elapsed)
+        if stamp < previous:
+            raise ReportError("Rehearsal event times are out of order.")
+        run.events.append(dict(kind=kind, elapsed_s=stamp))
+        previous = stamp
+
+    stats = run.finish(elapsed)
+    opportunities = math.ceil(elapsed / runtime.INTERVAL_SECONDS)
+    coverage = min(count / opportunities, 1) * 100 if opportunities else 0
+    scope, issues = {}, []
+    for key, label in zip(SETTINGS, SETTING_LABELS):
+        values = {row[key] for row in run.rows}
+        value = next(iter(values)) if len(values) == 1 else None
+        known = value is not None and value != "unknown" and (key != "wall_size" or all(value))
+        scope[key] = value if known else None
+        if not known:
+            reason = "changed during the run" if len(values) > 1 else "was not verified"
+            issues.append(f"{label} {reason}.")
+    if count < MIN_SAMPLES or coverage < MIN_COVERAGE_PCT:
+        issues.append(f"Need at least {MIN_SAMPLES} samples and {MIN_COVERAGE_PCT}% sampling coverage.")
+    live = stats["observed_live_samples"]
+    stale = stats["geometry_stale_samples"]
+    if not live:
+        issues.append("No samples showed advancing live geometry and wall feeds.")
+
+    return dict(
+        settings=scope, elapsed_s=elapsed, sample_count=count, coverage_pct=round(coverage, 2),
+        live_samples=live, live_sample_pct=round(100 * live / count, 2) if count else None,
+        stale_samples=stale, stale_sample_pct=round(100 * stale / count, 2) if count else None,
+        timing_sample_counts={metric: sum(row[key] is not None for row in run.rows)
+                              for key, metric, _ in TIMING_FIELDS},
+        recovery_seconds=[entry["seconds_to_observed_live"] for entry in stats["worker_recoveries"]],
+        issues=issues, **{metric: stats[metric] for _, metric, _ in TIMING_FIELDS},
+    )
+
+
+def compare(baseline, candidate, *, allow_provider_change=False):
+    baseline, candidate = summarize(baseline), summarize(candidate)
+    reasons = [f"{name}: {reason}" for name, side in (("Baseline", baseline), ("Candidate", candidate))
+               for reason in side["issues"]]
+    provider_changed = False
+    for key, label in zip(SETTINGS, SETTING_LABELS):
+        a, b = (side["settings"][key] for side in (baseline, candidate))
+        if a is not None and b is not None and a != b:
+            if key == "provider":
+                provider_changed = True
+                if not allow_provider_change:
+                    reasons.append("Geometry providers differ; explicitly select a provider A/B comparison.")
+            else:
+                reasons.append(f"{label} differs between runs.")
+    a, b = sorted(side["elapsed_s"] for side in (baseline, candidate))
+    if b and a / b < MIN_DURATION_RATIO:
+        reasons.append("The shorter sampling window is less than 90% of the longer one.")
+    recoveries = [side["recovery_seconds"] for side in (baseline, candidate)]
+    if len(recoveries[0]) != len(recoveries[1]):
+        reasons.append("The number of worker restart marks differs between runs.")
+
+    deltas = {}
+    if not reasons:
+        for key in ("live_sample_pct", "stale_sample_pct"):
+            deltas[key] = round(candidate[key] - baseline[key], 2)
+        for _, metric, _ in TIMING_FIELDS:
+            if all(side["timing_sample_counts"][metric] >= MIN_SAMPLES for side in (baseline, candidate)):
+                deltas[metric] = round(candidate[metric] - baseline[metric], 3)
+        if all(len(values) == 1 and values[0] is not None for values in recoveries):
+            deltas["single_restart_recovery_s"] = round(recoveries[1][0] - recoveries[0][0], 3)
+
+    return dict(version="flexgpu-rehearsal-comparison/v1", status="review_needed" if reasons else "comparable",
+                comparison=None if reasons else ("provider_ab" if provider_changed else "same_provider"),
+                baseline=baseline, candidate=candidate, reasons=reasons, deltas=deltas,
+                limitations=LIMITATIONS, live_visual_acceptance=False)
+
+
+def _read(path):
+    try:
+        # Refuse shares, devices, directories and oversized input. Read only
+        # the two files explicitly named by the operator; never echo full paths.
+        if path.suffix.lower() != ".json" or str(path).startswith(("\\\\", "//")):
+            raise ReportError("Select a local JSON report file.")
+        path = path.resolve(strict=True)
+        if str(path).startswith(("\\\\", "//")) or not path.is_file():
+            raise ReportError("Select a local JSON report file.")
+        with path.open("rb") as stream:
+            data = stream.read(MAX_BYTES + 1)
+    except (OSError, RuntimeError):
+        raise ReportError("Could not read the local report.") from None
+    if len(data) > MAX_BYTES:
+        raise ReportError("Report exceeds the 4 MiB input limit.")
+    try:
+        return json.loads(data)
+    except (ValueError, RecursionError):
+        raise ReportError("Report is not valid JSON.") from None
+
+
+def _text(result):
+    def cell(value):
+        return "n/a" if value is None else f"{value:.2f}"
+
+    a, b, deltas = result["baseline"], result["candidate"], result["deltas"]
+    for label, side in (("Baseline", a), ("Candidate", b)):
+        profile, provider, layout, size = (side["settings"][key] for key in SETTINGS)
+        wall = f"{size[0]}x{size[1]}" if size is not None else "unknown"
+        yield f"{label}: {profile or 'unknown'} / {provider or 'unknown'} / {layout or 'unknown'} / {wall}"
+        yield (f"  {side['sample_count']} samples in {side['elapsed_s']:.2f} s "
+               f"({side['coverage_pct']:.1f}% coverage)")
+    yield f"\n{'Sampled metric':30} {'Baseline':>12} {'Candidate':>12} {'Change':>12}"
+    for key, label in (("live_sample_pct", "Live samples (%)"),
+                       ("stale_sample_pct", "Stale geometry samples (%)"),
+                       *((metric, label) for _, metric, label in TIMING_FIELDS)):
+        delta = f"{deltas[key]:+.2f}" if key in deltas else "n/a"
+        yield f"{label:30} {cell(a.get(key)):>12} {cell(b.get(key)):>12} {delta:>12}"
+    if not result["reasons"] and any(metric not in deltas for _, metric, _ in TIMING_FIELDS):
+        yield f"A timing change requires at least {MIN_SAMPLES} measured values per metric in each run."
+    for label, side in (("Baseline", a), ("Candidate", b)):
+        values = side["recovery_seconds"]
+        recovery = ", ".join("unobserved" if v is None else f"{v:.2f}s" for v in values)
+        yield f"{label} marked restarts: {recovery or 'none'}"
+    if "single_restart_recovery_s" in deltas:
+        yield f"Observed recovery change: {deltas['single_restart_recovery_s']:+.2f}s"
+    yield "\nComparable samples." if not result["reasons"] else "\nReview needed; changes suppressed:"
+    yield from (f"- {reason}" for reason in result["reasons"])
+    yield "Change is candidate minus baseline (percentage points for sample fractions)."
+    yield from LIMITATIONS
+
+
+def main(argv=None):
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--baseline", required=True, type=Path)
+    parser.add_argument("--candidate", required=True, type=Path)
+    parser.add_argument("--allow-provider-change", action="store_true")
+    parser.add_argument("--json", action="store_true", help="Print a metadata-only JSON summary to stdout.")
+    args = parser.parse_args(argv)
+    try:
+        baseline, candidate = _read(args.baseline), _read(args.candidate)
+        if args.baseline.samefile(args.candidate):
+            raise ReportError("Choose two distinct rehearsal files.")
+        result = compare(baseline, candidate, allow_provider_change=args.allow_provider_change)
+    except (ReportError, OSError) as error:
+        message = str(error) if isinstance(error, ReportError) else "Could not access both local reports."
+        print(f"[FlexShow rehearsal comparison] {message}", file=sys.stderr)
+        return 2
+    if args.json:
+        print(json.dumps(result, indent=2, allow_nan=False))
+    else:
+        print("\n".join(_text(result)))
+    return 0 if result["status"] == "comparable" else 1
+
+
+if __name__ == "__main__":
+    sys.exit(main())
