@@ -64,21 +64,30 @@ while troubleshooting.
 
 ## Prepare a later 5090 update
 
-This handoff builds on the combined Readiness/Show Ops preview (PR #41),
-the Rehearsal controls (PR #43), and the reviewed worker pins (PR #42).
-Review source and run `.\scripts\Test-FlexShowRelease.ps1 -Mode Quick`
-during preparation. Quick exercises the complete staged preview and simulated
-5090 recovery without opening a TOE or testing the GPU. Nothing in this
-runbook should be applied to the 5090 until the rollout is authorized.
+The four updates, in `main` merge order, are:
+
+1. **#43 (`d463dd3`):** Rehearsal Start, Mark Event, and Finish & Export.
+2. **#42 (`725cc4b`):** Reviewed geometry worker dependency pins.
+3. **#44 (`627035a`):** Guarded 5090 staging for Readiness, Show Ops, and Rehearsal.
+4. **#45 (`9ad102a`):** Offline comparison of v2 rehearsal reports.
+
+Use the combined 5090 preflight from #44 for all three tabs, including the
+Rehearsal controls from #43. Do not run the original 3080-only installer or
+transfer its TOE. Run `.\scripts\Test-FlexShowRelease.ps1 -Mode Quick` during preparation.
+It exercises the staged preview and comparisons with synthetic reports, not
+a physical 5090, a live worker, or a TOE. Do not apply anything on the 5090
+until the rollout is authorized.
 
 ### Stage the controls with the existing workers
 
 When authorized, use the 5090's own checkout and sync reviewed source that
-contains these three merges and `show_rehearsal.preview_5090_handoff`.
-Fast-forward only a clean compatible branch; stop for review if local work
-or divergence is present. Preserve the accepted 5090 TOE, launcher, local
-profile, installed environments, and venue settings. Do not copy the 3080
-TOEs (including `.51`), configs, private inputs, or reports to this machine.
+includes all four updates through #45 and the `-ExpectedProfile` option
+below. Fast-forward only a clean compatible branch; stop for review if local
+work or divergence is present. After syncing, `git merge-base --is-ancestor
+9ad102a789935e0cdde44e1b03e514e90285202a HEAD` must exit `0`. Verify the new
+option is available before comparing reports. Preserve the accepted 5090 TOE,
+launcher, local profile, worker Python paths, installed environments, and
+venue settings. Do not copy 3080 TOEs, configs, private inputs, or reports.
 
 On the 5090, use native **Save As** to make a separate, same-folder staging
 TOE with `5090` in its name. Leave audio muted and generation stopped. Use the
@@ -125,7 +134,9 @@ The reviewed PR #42 pins are OpenCV 5.1.0.95 and Hugging Face Hub 2.5.0 for
 both providers, and Transformers 5.24.1 for Depth Anything. The 3080 offline
 checks are not 5090 acceptance. Pulling source does not install any package.
 The installers' previews identify the local Python 3.11 and CUDA 12.8 wheel
-targets; check those against the destination before installing.
+targets; check those against the destination before installing. Verify the
+reviewed checkout's manifests still match this safety review before creating
+new candidate environments. Do not downgrade a working environment in place.
 
 On the 5090, at a later approved maintenance window, preview the two fresh
 candidate names first. Add `-Install` only then; do not use `-DownloadModel`
@@ -151,12 +162,41 @@ using the staging TOE and the destination's port and profile settings. Add
 `-WorkerPython $moge` to `Start-MoGe2Worker.ps1` or `-WorkerPython $depth` to
 `Start-DepthAnythingGeometryWorker.ps1`. Leave the separate audience-camera
 worker unchanged. Keep the trusted generator and downstream output mappings
-as they were. Compare the accepted worker against its candidate in the staging
-TOE. Verify synchronized freshness, original render and program TOPs in
-single, panoramic, and artistic layouts, manual Standby and recovery, and a
-sustained thermal soak. Keep the accepted TOE and worker paths as rollback;
-switch back to those if any gate fails. No preview, source sync, or audit
-promotes a candidate automatically.
+as they were.
+
+### Compare accepted and candidate workers on the 5090
+
+1. After checking the panels on the staged 5090 TOE, record a baseline using
+   the **accepted** worker and its existing Python path. Use a repeatable
+   workload and one provider at a time. Export the local v2 rehearsal report.
+   An idle Start/Mark/Export check verifies the buttons only; it is not a
+   usable live baseline.
+2. In the **same staging TOE**, stop the accepted worker and start only the
+   candidate for that provider with its explicit `-WorkerPython` path. Keep
+   the generator source, input size, wall layout and dimensions, duration,
+   and rehearsal actions the same. If rehearsing recovery, use supervised
+   Standby and matching restart marks. Export a second local report. Repeat
+   separately for the other provider.
+3. Compare the two reports. Substitute the actual filenames shown at export
+   for the examples below. Use `-ExpectedProfile 5090` so even two matching
+   exports from the wrong profile suppress deltas. This checks recorded
+   labels only. Omit `-AllowProviderChange`: a worker environment comparison
+   must use the same provider on both sides.
+
+   ```powershell
+   .\scripts\Compare-FlexShowRehearsals.ps1 `
+     -Baseline .\runtime\validation\rehearsals\moge2-5090-accepted.json `
+     -Candidate .\runtime\validation\rehearsals\moge2-5090-candidate.json `
+     -ExpectedProfile 5090
+   ```
+
+`Review needed` is a reason to fix the rehearsal setup or collect better
+samples, not to override the gates. A comparable result is evidence about
+sampled timing, freshness, and recovery only. Verify actual wall content and
+synchronized freshness in single, panoramic, and artistic layouts, manual
+Standby/recovery, and a sustained thermal soak before requesting promotion.
+Keep the accepted TOE and worker paths available for rollback. No preview,
+audit, or comparison changes the launcher or promotes a candidate.
 
 ## Rehearsal controls on the 3080
 
@@ -284,7 +324,9 @@ observed live wall feeds. Use at least 20 samples and 80% coverage (roughly one
 sample per second) in both runs; the shorter elapsed window must be at least 90%
 of the longer one. Each timing delta needs at least 20 measured values per run.
 These are comparison gates, not acceptance thresholds. Different GPU profile
-labels cannot be compared, even with `-AllowProviderChange`.
+labels cannot be compared, even with `-AllowProviderChange`. To require an
+exact recorded label for both files, pass `-ExpectedProfile 3080ti_16gb` or
+`-ExpectedProfile 5090` as appropriate. This does not inspect the GPU.
 
 Add `-Json` for a metadata-only summary on stdout. Status codes: `0` comparable,
 `1` review needed (shows values without deltas), `2` invalid or missing input.

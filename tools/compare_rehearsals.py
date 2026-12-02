@@ -137,10 +137,16 @@ def summarize(report):
     )
 
 
-def compare(baseline, candidate, *, allow_provider_change=False):
+def compare(baseline, candidate, *, allow_provider_change=False, expected_profile=None):
+    if expected_profile is not None and expected_profile not in runtime.PROFILES:
+        raise ReportError("Choose a supported expected GPU profile.")
     baseline, candidate = summarize(baseline), summarize(candidate)
     reasons = [f"{name}: {reason}" for name, side in (("Baseline", baseline), ("Candidate", candidate))
                for reason in side["issues"]]
+    if expected_profile is not None:
+        for name, side in (("Baseline", baseline), ("Candidate", candidate)):
+            if side["settings"]["profile"] != expected_profile:
+                reasons.append(f"{name}: recorded GPU profile does not match expected {expected_profile}.")
     provider_changed = False
     for key, label in zip(SETTINGS, SETTING_LABELS):
         a, b = (side["settings"][key] for side in (baseline, candidate))
@@ -170,7 +176,8 @@ def compare(baseline, candidate, *, allow_provider_change=False):
 
     return dict(version="flexgpu-rehearsal-comparison/v1", status="review_needed" if reasons else "comparable",
                 comparison=None if reasons else ("provider_ab" if provider_changed else "same_provider"),
-                baseline=baseline, candidate=candidate, reasons=reasons, deltas=deltas,
+                expected_profile=expected_profile, baseline=baseline, candidate=candidate,
+                reasons=reasons, deltas=deltas,
                 limitations=LIMITATIONS, live_visual_acceptance=False)
 
 
@@ -231,13 +238,16 @@ def main(argv=None):
     parser.add_argument("--baseline", required=True, type=Path)
     parser.add_argument("--candidate", required=True, type=Path)
     parser.add_argument("--allow-provider-change", action="store_true")
+    parser.add_argument("--expected-profile", choices=runtime.PROFILES,
+                        help="Require both exports to have the recorded GPU profile.")
     parser.add_argument("--json", action="store_true", help="Print a metadata-only JSON summary to stdout.")
     args = parser.parse_args(argv)
     try:
         baseline, candidate = _read(args.baseline), _read(args.candidate)
         if args.baseline.samefile(args.candidate):
             raise ReportError("Choose two distinct rehearsal files.")
-        result = compare(baseline, candidate, allow_provider_change=args.allow_provider_change)
+        result = compare(baseline, candidate, allow_provider_change=args.allow_provider_change,
+                         expected_profile=args.expected_profile)
     except (ReportError, OSError) as error:
         message = str(error) if isinstance(error, ReportError) else "Could not access both local reports."
         print(f"[FlexShow rehearsal comparison] {message}", file=sys.stderr)
