@@ -312,9 +312,77 @@ Only promote a rehearsal copy to the launcher once it has passed the user's
 visual and recovery checks. Keep TOEs, calibration, recordings and rehearsal
 reports out of Git.
 
+## 3080 Show Monitor
+
+Use a **separate 3080 staging copy** with the existing Readiness observer
+and Rehearsal controls. The optional monitor starts closed. It never opens a
+generator, launches workers, takes Standby/Live, saves a TOE, or changes a
+projector mapping. The 5090 handoff above does not install it.
+
+1. Use the [staging procedure](#install-in-a-separate-machine-local-working-copy)
+   with the reviewed source checkout. Close or export any pending rehearsal.
+   Keep the saved original alongside the differently named staging TOE.
+   Start a fresh TD session so the installer and its imports come from that
+   checkout. Run the Textport setup above, then adapt **both** example names:
+
+   ```python
+   import show_monitor as mon
+   opts = dict(working_name='FlexShow-monitor-stage-3080.1.toe',
+               backup_path=repo / 'projects' / 'FlexShow-moge2-embody-podcast-local-3080.51.toe')
+   print(mon.preview_install(root, **opts))
+   ```
+
+2. Verify `add_show_monitor` and the Readiness refresh flag. After review,
+   run `print(mon.install(root, **opts))` **only in that stage**. The installer
+   embeds the updated observer and adds the **Show Monitor** page and
+   `WORKING_PIPELINE/SHOW_MONITOR` bank. It refuses occupied names or
+   unrecognized Readiness source. On an incomplete install discard the
+   unsaved stage. Do not rerun over an existing monitor.
+3. In the main **SHOW_CONTROL → Show Monitor**, press **Open Monitor**.
+   Compare the generator preview before smoothing with synchronized RGB,
+   then the single point-cloud wall or the selected three wall feeds. The
+   single view uses only the center tile. Close with **Close Monitor** or the
+   viewer's X. The panel references only upstream render TOPs. **Program**
+   shows the selected Show Ops route, not proof of what a projector displays.
+   It reads **Unverified** without a recognized Show Ops bank.
+4. Check recursive errors, FPS with the window closed/open, and the generator,
+   depth and wall images with both providers. Check every single, panoramic,
+   and artistic feed, orientation and seams, and confirm that Standby stays
+   on the audience outputs while the preview remains upstream. Opening a
+   viewer can cause those TOPs to cook. Keep its state the same in both
+   rehearsals. Cold-reopen a new accepted staging save before considering
+   any launcher change. No visual or performance acceptance is implied.
+
+The installed sampler uses the existing roughly one-second Readiness poll,
+including when the window is closed. It reads TD FPS and GPU memory from a
+[Perform CHOP](https://docs.derivative.ca/Perform_CHOP). These samples are
+not per-worker VRAM accounting. No pixel readbacks or external GPU polling.
+**Age** measures time since a result arrived. **Round trip** measures from
+the local geometry request's array capture through processing and receipt of
+the matching result, not model-only inference or final display latency. Missing
+metrics read `n/a`; a stale result is not a current latency measurement.
+
+### Optional round-trip timing for older embedded bridges
+
+Skip this if timing already works or the bridges must stay running. A
+monitor install **does not** rewrite the two geometry bridges. On the
+separate 3080 stage, stop both workers, disable both bridges, wait for both
+results to become invalid and finish/export any rehearsal. Preview first:
+
+```python
+print(mon.upgrade_timing(root, **opts))
+```
+
+An empty list means no update is needed. If the named public bridge DATs
+are expected and the update is approved, run
+`print(mon.upgrade_timing(root, apply=True, **opts))`. It checks both
+embedded sources and their checkout before replacing either. If rejected,
+leave them alone; the rest of the monitor works without round-trip data.
+Check errors and restart only the selected bridge and worker in the usual order.
+
 ## Compare two rehearsal exports
 
-Run the read-only comparison from PowerShell. Substitute two actual v2 reports
+Run the read-only comparison from PowerShell. Substitute two actual reports
 from the same workstation. If comparing MoGe-2 against Depth Anything, run
 each separately and keep the generator source, input resolution, wall layout,
 wall size, and rehearsal actions the same.
@@ -332,6 +400,28 @@ frame interval and geometry age p95, and each marked restart's time to an
 observed live sample. Change is candidate minus baseline. An unobserved
 recovery stays unknown. It shows a recovery delta only for one measured restart
 in each run; check multi-restart results individually.
+
+If PowerShell startup is slow, the same read-only comparison is available
+directly from the repository root with Python. Use the actual report paths:
+
+```text
+python -B tools/compare_rehearsals.py --baseline runtime/validation/rehearsals/baseline.json --candidate runtime/validation/rehearsals/candidate.json --expected-profile 3080ti_16gb --require-monitor
+```
+
+With the 3080 monitor installed, **v3** also reports sampled mean TD FPS,
+peak sampled GPU memory and p95 geometry round trip. It verifies stable
+generator and reconstructed XYZ sizes, geometry resolution, preserve-aspect
+setting, capture rate, point budget, completion and an evaluated look
+fingerprint. This uses the active layout's Show Looks controls including
+the active provider's scale, not a preset filename. Manual edits count
+even without the Show Looks tab. A missing or changed condition suppresses
+deltas. Provider A/B permission does not override a different scale or
+other differences. Two **v2** reports keep their previous checks with a
+warning; mixed v2/v3 runs require review. Use `-RequireMonitor` (Python:
+`--require-monitor`) to require **two v3 reports**, even for a provider A/B.
+Omit that switch when intentionally comparing older v2 exports. It does
+not require the viewer to stay open or the optional bridge timing update.
+Neither format proves identical imagery or checks settings inside a private TOX.
 
 Changes are suppressed when a recorded profile, wall layout or size differs,
 settings change during a run, restart counts differ, or either run never

@@ -1,13 +1,16 @@
 <#
 .SYNOPSIS
-Compare two local v2 FlexGPU rehearsal exports.
+Compare two local v2 or v3 FlexGPU rehearsal exports.
 .DESCRIPTION
 Read-only. Prints sampled timing, observed live/stale fractions and marked
 worker recovery. Suppresses deltas when recorded conditions or coverage
 differ. Use AllowProviderChange only when the provider is the variable under
 test. ExpectedProfile requires both reports to match the selected profile
 label; it does not probe the GPU. Json writes a metadata-only summary to
-stdout, not a file.
+stdout, not a file. V3 checks sampled RGB/XYZ sizing, active look and geometry
+settings. A v2/v3 pair requires review. Two v2 files retain their older scope
+unless RequireMonitor is set. RequireMonitor requires v3 data in both files;
+it does not require the optional round-trip probe or a currently open viewer.
 
 Exit: 0 comparable, 1 review needed, 2 invalid/missing reports.
 No TouchDesigner, worker, dependency installation, or Git operation.
@@ -19,6 +22,7 @@ param(
     [Parameter(Mandatory = $true)][string]$Candidate,
     [switch]$AllowProviderChange,
     [ValidateSet('3080ti_16gb', '4090', '5090')][string]$ExpectedProfile,
+    [switch]$RequireMonitor,
     [switch]$Json
 )
 
@@ -29,6 +33,7 @@ $python = Get-FlexShowPython
 $tool = Join-Path $root 'tools/compare_rehearsals.py'
 $arguments = @($python.PrefixArgs) + @('-B', $tool, "--baseline=$Baseline", "--candidate=$Candidate")
 if ($AllowProviderChange) { $arguments += '--allow-provider-change' }
+if ($RequireMonitor) { $arguments += '--require-monitor' }
 if ($ExpectedProfile) { $arguments += "--expected-profile=$($ExpectedProfile.ToLowerInvariant())" }
 if ($Json) { $arguments += '--json' }
 

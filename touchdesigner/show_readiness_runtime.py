@@ -26,6 +26,8 @@ WALLS = {
 PROFILES = ("3080ti_16gb", "4090", "5090")
 INTERVAL_SECONDS = 1.0
 REPORT_VERSION = "flexgpu-show-rehearsal/v2"
+MONITOR_REPORT_VERSION = "flexgpu-show-rehearsal/v3"
+MONITOR_OWNER = "flexgpu-show-monitor/v1"
 LIVE_CODES = ("live", "live_aux_check")
 EVENTS = {
     "issue": "Issue noticed",
@@ -38,6 +40,44 @@ REHEARSAL_PULSES = ("Rehstart", "Rehmark", "Rehexport")
 REHEARSAL_PROFILE = "3080ti_16gb"
 REHEARSAL_MACHINE_TAGS = {REHEARSAL_PROFILE: "3080", "5090": "5090"}
 REHEARSAL_REPORTS = Path("runtime/validation/rehearsals")
+WORKLOAD = {
+    "source_size": "generation resolution", "geometry_size": "XYZ resolution",
+    "geometry_resolution": "geometry resolution setting", "preserve_aspect": "geometry aspect setting",
+    "capture_fps": "capture FPS", "point_budget": "point budget",
+    "completion": "completion mode", "look_digest": "active look (including provider scale)",
+}
+
+
+def checked_workload(value):
+    """Shared metadata allowlist for both export and offline comparison."""
+    if value is None:
+        return None
+    if not isinstance(value, dict) or set(value) != set(WORKLOAD):
+        raise ValueError("Invalid recorded workload.")
+    limits = {"capture_fps": (1, 60), "point_budget": (1000, 10000000), "geometry_resolution": (64, 2048)}
+    checked = {}
+    for key, item in value.items():
+        if item is None:
+            checked[key] = None
+            continue
+        if key in limits:
+            low, high = limits[key]
+            valid = type(item) is int and low <= item <= high
+        elif key in ("source_size", "geometry_size"):
+            valid = (isinstance(item, list) and len(item) == 2
+                     and all(type(n) is int and 1 < n <= 65536 for n in item))
+            if valid:
+                item = tuple(item)
+        elif key == "look_digest":
+            valid = isinstance(item, str) and re.fullmatch("[0-9a-f]{64}", item)
+        elif key == "preserve_aspect":
+            valid = type(item) is bool
+        else:
+            valid = item in ("fog", "procedural", "hybrid")
+        if not valid:
+            raise ValueError(f"Invalid {WORKLOAD[key]}.")
+        checked[key] = item
+    return checked
 
 
 def _number(value):
@@ -192,6 +232,7 @@ def observe(root, *, passive, lookup):
         "fresh_result": _cell(stats, "result_fresh").lower() == "true",
         "frame_id": _integer(_cell(stats, "latest_source_frame_id")),
         "geometry_age_ms": _number(_cell(stats, "result_age_ms")),
+        "geometry_roundtrip_ms": _number(_cell(stats, "geometry_roundtrip_ms")),
         "capture_fps": _number(_par(bridge, "Capturefps")),
         "routed_depth": _integer(_par(adapter.op(
             "GENERATED_GEOMETRY_DEPTH_ROUTE" if provider == "depth_anything" else "MOGE2_DEPTH_ROUTE"), "index")),
@@ -249,6 +290,7 @@ class ReadinessMonitor:
             "generator": data["generator"], "audio": data["audio"], "interaction": data["interaction"],
             "geometry": (PROVIDERS.get(provider, "Unknown provider") + " / " + data["bridge_state"]),
             "geometry_age_ms": age, "frame_id": frame, "geometry_advancing": advancing,
+            "geometry_roundtrip_ms": data.get("geometry_roundtrip_ms") if geometry_current else None,
             "wall_size": size, "walls": {k: v[:2] for k, v in active.items()},
             "output_advancing": output_advancing, "frame_time_ms": data["frame_time_ms"],
         }
@@ -363,6 +405,14 @@ class Rehearsal:
                 frame_time_ms=status["frame_time_ms"], geometry_age_ms=status["geometry_age_ms"],
                 source_frame_id=status["frame_id"], output_advancing=status["output_advancing"],
             ))
+            if "workload" in status:
+                try:
+                    workload = checked_workload(status["workload"])
+                except ValueError:
+                    workload = None  # Retain the sample, but do not export unknown data.
+                self.rows[-1].update(workload=workload, fps=_number(status.get("fps")),
+                                     gpu_memory_mb=_number(status.get("gpu_memory_mb")),
+                                     geometry_roundtrip_ms=_number(status.get("geometry_roundtrip_ms")))
 
     def _worker_recoveries(self):
         # Pair markers with subsequent observations of the same run settings.
@@ -381,7 +431,8 @@ class Rehearsal:
                     elapsed = row["elapsed_s"]
                     if elapsed <= marked_at:
                         continue
-                    if elapsed >= next_restart or any(row[key] != before[key] for key in keys):
+                    if (elapsed >= next_restart or any(row[key] != before[key] for key in keys)
+                            or row.get("workload") != before.get("workload")):
                         break
                     if row["code"] in LIVE_CODES:
                         live_at = elapsed
@@ -395,7 +446,7 @@ class Rehearsal:
         ages = [r["geometry_age_ms"] for r in self.rows if r["geometry_age_ms"] is not None]
         frame_times = [r["frame_time_ms"] for r in self.rows if r["frame_time_ms"] is not None]
         counts = Counter(r["code"] for r in self.rows)
-        return dict(
+        report = dict(
             version=REPORT_VERSION, started_utc=self.started_utc, requested_duration_s=self.duration,
             elapsed_s=round(self.ended - self.start, 3), sample_count=len(self.rows),
             state_counts=dict(counts), observed_live_samples=sum(counts[code] for code in LIVE_CODES),
@@ -405,6 +456,16 @@ class Rehearsal:
             events=[dict(event) for event in self.events], worker_recoveries=list(self._worker_recoveries()),
             live_visual_acceptance=False, samples=list(self.rows),
         )
+        if any("workload" in r for r in self.rows):
+            report["version"] = MONITOR_REPORT_VERSION
+            for key, summary, aggregate in (
+                ("geometry_roundtrip_ms", "sampled_geometry_roundtrip_p95_ms", _percentile95),
+                ("fps", "sampled_fps_mean", lambda v: round(sum(v) / len(v), 3)),
+                ("gpu_memory_mb", "sampled_gpu_memory_peak_mb", max),
+            ):
+                values = [r[key] for r in self.rows if r.get(key) is not None]
+                report[summary] = aggregate(values) if values else None
+        return report
 
 
 _monitor = ReadinessMonitor()
@@ -472,7 +533,10 @@ def export_rehearsal(path, repo):
     if _rehearsal is None:
         raise RuntimeError("No rehearsal has been started")
     report = _rehearsal.finish(time.monotonic())
-    payload = json.dumps(report, indent=2, allow_nan=False) + "\n"
+    # Keep even a full hour of per-sample v3 settings under the offline
+    # comparator's 4 MiB read limit.
+    formatting = {"separators": (",", ":")} if report["version"] == MONITOR_REPORT_VERSION else {"indent": 2}
+    payload = json.dumps(report, allow_nan=False, **formatting) + "\n"
     destination.parent.mkdir(parents=True, exist_ok=True)
     destination = report_path(destination, repo)
     with destination.open("x", encoding="utf-8") as handle:
@@ -580,6 +644,21 @@ def readout(table, key, app_seconds, playing):
             "next": "Let the timeline update or refresh the read-only observer."}.get(key, "not current")
 
 
+def _dashboard(observer, status, passive):
+    if status["profile"] != REHEARSAL_PROFILE:
+        return {}
+    pipe = observer.parent()
+    bank = pipe.op("SHOW_MONITOR")
+    if bank is None or bank.fetch("managed_owner", None) != MONITOR_OWNER:
+        return {}
+    # An optional sampler failure must not downgrade a recording to an
+    # apparently comparable legacy report or hide the normal readiness rows.
+    status["workload"] = None
+    module = bank.op("monitor_runtime").module
+    status.update(module.sample(bank, pipe, status, passive))
+    return module.lines(status)
+
+
 def tick(observer, *, passive, lookup, app_seconds, force=False):
     global _last_poll, _status
     now = time.monotonic()
@@ -597,6 +676,10 @@ def tick(observer, *, passive, lookup, app_seconds, force=False):
                       display_mode="unknown", generator="unknown", audio="unknown", interaction="unknown",
                       geometry="unknown", geometry_age_ms=None, frame_id=None, geometry_advancing=False,
                       wall_size=(None, None), walls={}, output_advancing=False, frame_time_ms=None)
+    try:
+        extra = _dashboard(observer, status, passive)
+    except Exception:
+        extra = {"performance": "Monitor unavailable - check the monitor bank"}
     _status = status
     if _rehearsal is not None:
         _rehearsal.add(now, status)
@@ -609,6 +692,7 @@ def tick(observer, *, passive, lookup, app_seconds, force=False):
                       for name, (width, height) in status["walls"].items()) or "not observed")),
         ("audio", status["audio"]), ("interaction", status["interaction"]),
         ("state", status["code"]), ("observed_at", str(app_seconds)),
+        *extra.items(),
     ]
     table.clear()
     for row in rows:

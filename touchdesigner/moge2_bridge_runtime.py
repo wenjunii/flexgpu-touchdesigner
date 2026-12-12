@@ -725,6 +725,7 @@ def derive_result_mappings(
 @dataclass(frozen=True)
 class _IssuedRequest:
     timestamp_ns: int
+    capture_monotonic_ns: int
     width: int
     height: int
     generation_id: str
@@ -770,6 +771,7 @@ class BridgeRuntime:
         self._last_capture_monotonic_ns: Optional[int] = None
         self._latest_result: Optional[ImmutableAtlasResult] = None
         self._latest_received_monotonic_ns: Optional[int] = None
+        self._latest_roundtrip_ns: Optional[int] = None
         self._highest_accepted_source_frame_id = -1
         self._issued_requests: collections.OrderedDict[int, _IssuedRequest] = (
             collections.OrderedDict()
@@ -827,6 +829,7 @@ class BridgeRuntime:
             with self._state_lock:
                 self._latest_result = None
                 self._latest_received_monotonic_ns = None
+                self._latest_roundtrip_ns = None
                 self._highest_accepted_source_frame_id = -1
                 self._issued_requests.clear()
             self._sender_thread = threading.Thread(
@@ -995,6 +998,9 @@ class BridgeRuntime:
             with self._state_lock:
                 self._latest_result = result
                 self._latest_received_monotonic_ns = local_monotonic
+                # Correlate on the TD host clock, never a worker clock or a
+                # caller-supplied frame timestamp. Excludes display/upload time.
+                self._latest_roundtrip_ns = local_monotonic - issued.capture_monotonic_ns
                 self._highest_accepted_source_frame_id = result.source_frame_id
                 if self._last_error == "send_failed":
                     self._last_error = "none"
@@ -1073,6 +1079,7 @@ class BridgeRuntime:
         if outgoing is not None:
             issued = _IssuedRequest(
                 timestamp_ns=selected_timestamp,
+                capture_monotonic_ns=now,
                 width=width,
                 height=height,
                 generation_id=generation,
@@ -1168,6 +1175,7 @@ class BridgeRuntime:
             running = self._running
             stored_latest = self._latest_result
             received = self._latest_received_monotonic_ns
+            roundtrip = self._latest_roundtrip_ns
             sent = self._sent_frames
             accepted = self._accepted_results
             rejected = self._rejected_results
@@ -1206,6 +1214,8 @@ class BridgeRuntime:
             ),
             "result_fresh": result_fresh,
             "result_age_ms": -1.0 if result_age_ns is None else result_age_ns / 1_000_000.0,
+            "geometry_roundtrip_ms": (roundtrip / 1_000_000.0 if latest is not None
+                                      and roundtrip is not None and roundtrip >= 0 else -1.0),
             "last_error": last_error,
             "error_count": error_count,
         }
@@ -1634,7 +1644,7 @@ def tick(bridge_comp: object) -> dict[str, Any]:
     current = runtime.status()
     current["detail"] = _runtime_detail(published=published, current=current)
     if epoch_mismatch:
-        current.update(result_fresh=False, latest_source_frame_id=-1,
+        current.update(result_fresh=False, latest_source_frame_id=-1, geometry_roundtrip_ms=-1.0,
                        latest_result_frame_id=-1,
                        detail="waiting for a synchronized result from the current RGB connection")
     status_dat = _child(bridge_comp, "STATUS")

@@ -431,9 +431,33 @@ TouchDesigner 2025.32820. No generator or geometry worker was started, and
 the candidate was not promoted to the launcher.
 
 Use [`Compare-FlexShowRehearsals.ps1`](docs/SHOW_READINESS.md#compare-two-rehearsal-exports)
-to compare two local v2 reports without opening TouchDesigner. It shows sampled
+to compare two local reports without opening TouchDesigner. It shows sampled
 timing, stale geometry, and observed recovery, withholds deltas when the runs
 aren't comparable, and leaves the input reports and workstation settings alone.
+
+The optional [3080 Show Monitor](docs/SHOW_READINESS.md#3080-show-monitor)
+opens a floating operator window from **SHOW_CONTROL → Show Monitor**. Compare
+generation with synchronized RGB and the selected point-cloud wall feeds.
+Watch TD FPS, GPU memory, geometry round trip and age, audio, sensor, and
+the separate Show Ops route. It opens only on request and never takes a cue.
+On this stage, v3 rehearsals also check the actual look, RGB/XYZ dimensions,
+completion, and geometry settings. Older v2 pairs keep their previous checks.
+Use a separate 3080 staging TOE; this is not part of the 5090 installation.
+
+For a 3080 performance comparison, export two runs with the same provider,
+source and viewer state. From the repository root, substitute the actual
+local report names:
+
+```powershell
+.\scripts\Compare-FlexShowRehearsals.ps1 -ExpectedProfile 3080ti_16gb -RequireMonitor `
+  -Baseline .\runtime\validation\rehearsals\baseline.json `
+  -Candidate .\runtime\validation\rehearsals\candidate.json
+```
+
+`-RequireMonitor` prevents two older reports from being mistaken for a
+verified look match. Missing optional round-trip measurements appear as
+`n/a`, not zero. See the [offline Python command](docs/SHOW_READINESS.md#compare-two-rehearsal-exports)
+if PowerShell starts slowly.
 
 Optional [Show Looks](docs/SHOW_READINESS.md#save-and-recall-show-looks) saves a
 named local snapshot of camera framing, point size/scale, fog, and grading on a
@@ -1621,7 +1645,8 @@ $env:FLEXSHOW_PYTHON = (Get-Command python).Source
 `Full` remains the default. Both modes check dependencies, compile Python,
 validate public configurations, parse PowerShell, preview the sensor wrapper,
 check TD Knowledge public wiring, and scan publication candidates/history.
-Quick runs the maintenance, Show Readiness, Show Ops, and Rehearsal contracts.
+Quick runs maintenance, Show Readiness, Show Ops, Rehearsal, Show Looks, and
+the 3080 Show Monitor contracts.
 Full additionally runs the complete unit suite, synthetic benchmark, and
 initializer/launcher smoke. The rehearsal contracts cover stale and paused
 status, the combined staging preview, manual takes, wall routing, event
