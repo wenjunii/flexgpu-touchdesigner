@@ -39,6 +39,9 @@ MAX_EVENTS = 128
 REHEARSAL_PULSES = ("Rehstart", "Rehmark", "Rehexport")
 REHEARSAL_PROFILE = "3080ti_16gb"
 REHEARSAL_MACHINE_TAGS = {REHEARSAL_PROFILE: "3080", "5090": "5090"}
+# The original unqualified v1 bank belongs only to the laptop. A profile
+# toggle or a copied bank must never enroll a workstation in v3 sampling.
+MONITOR_OWNERS = {REHEARSAL_PROFILE: MONITOR_OWNER, "5090": "flexgpu-show-monitor-5090/v1"}
 REHEARSAL_REPORTS = Path("runtime/validation/rehearsals")
 WORKLOAD = {
     "source_size": "generation resolution", "geometry_size": "XYZ resolution",
@@ -644,16 +647,29 @@ def readout(table, key, app_seconds, playing):
             "next": "Let the timeline update or refresh the read-only observer."}.get(key, "not current")
 
 
+def _monitor_5090_matches(pipe):
+    adapter = pipe.op("SOURCES/STREAMDIFFUSION_ADAPTER")
+    show = pipe.op("SHOW_CONTROL")
+    return (adapter is not None and _par(show, "Qualityprofile") == "5090"
+            and _par(show, "Experience") in ("installation", "combined")
+            and _par(pipe.op("ROLE_BRIDGE"), "Mode") == "local"
+            and all(_par(adapter.op(name), "Profile") == "5090" for name in BRIDGES.values()))
+
+
 def _dashboard(observer, status, passive):
-    if status["profile"] != REHEARSAL_PROFILE:
+    profile = status["profile"]
+    owner = MONITOR_OWNERS.get(profile)
+    if owner is None or observer is None:
         return {}
     pipe = observer.parent()
     bank = pipe.op("SHOW_MONITOR")
-    if bank is None or bank.fetch("managed_owner", None) != MONITOR_OWNER:
+    if bank is None or bank.fetch("managed_owner", None) != owner:
         return {}
     # An optional sampler failure must not downgrade a recording to an
     # apparently comparable legacy report or hide the normal readiness rows.
     status["workload"] = None
+    if profile == "5090" and not _monitor_5090_matches(pipe):
+        return {"performance": "Monitor unavailable - verify local 5090 profiles"}
     module = bank.op("monitor_runtime").module
     status.update(module.sample(bank, pipe, status, passive))
     return module.lines(status)

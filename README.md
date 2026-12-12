@@ -399,14 +399,21 @@ check with no private generator or real geometry worker running, not a visual
 or recovery acceptance test. Only the source and runbook are shared.
 
 For a later 5090 sync, use the [guarded handoff](docs/SHOW_READINESS.md#prepare-a-later-5090-update)
-on the workstation's own staging TOE. `show_rehearsal.preview_5090_handoff`
-checks Readiness, Show Ops, and Rehearsal without installing them.
-`show_looks.preview_5090_handoff` also checks the new Show Looks stage.
-Rehearse the four panels with the current workers before testing the updated
-worker pins in separate 5090 candidate environments. Compare each accepted
-worker with its candidate using v2 reports from the same 5090 staging TOE and
-`Compare-FlexShowRehearsals.ps1 -ExpectedProfile 5090`. The 3080 assets and the
-5090's accepted launcher and installed environments are not replaced.
+on the workstation's own staging TOE. `show_monitor.preview_5090_handoff`
+checks Readiness, Show Ops, Rehearsal, Show Looks and Show Monitor together
+without installing them. Rehearse with the current workers first. Test any
+new worker environments separately using two v3 exports from the same stage.
+For example, substitute actual local report names for a MoGe-2 trial:
+
+```powershell
+.\scripts\Compare-FlexShowRehearsals.ps1 -ExpectedProfile 5090 -ExpectedProvider moge2 -RequireMonitor `
+  -Baseline .\runtime\validation\rehearsals\accepted.json `
+  -Candidate .\runtime\validation\rehearsals\candidate.json
+```
+
+For Depth Anything, use `-ExpectedProvider depth_anything` and its own pair.
+This reads recorded settings, not filenames, actual hardware or worker paths.
+Keep the accepted TOE, launcher and worker environments for rollback.
 
 The optional [Show Ops program feeds](docs/SHOW_READINESS.md#manual-audience-program-and-wall-setup)
 offer one-button manual Standby, labeled wall test cards, and an explicit
@@ -442,7 +449,8 @@ Watch TD FPS, GPU memory, geometry round trip and age, audio, sensor, and
 the separate Show Ops route. It opens only on request and never takes a cue.
 On this stage, v3 rehearsals also check the actual look, RGB/XYZ dimensions,
 completion, and geometry settings. Older v2 pairs keep their previous checks.
-Use a separate 3080 staging TOE; this is not part of the 5090 installation.
+The default is a separate 3080 staging TOE. A 5090 stage requires an
+explicit profile and its own local rollback; no installation is automatic.
 
 For a 3080 performance comparison, export two runs with the same provider,
 source and viewer state. From the repository root, substitute the actual
@@ -1645,8 +1653,9 @@ $env:FLEXSHOW_PYTHON = (Get-Command python).Source
 `Full` remains the default. Both modes check dependencies, compile Python,
 validate public configurations, parse PowerShell, preview the sensor wrapper,
 check TD Knowledge public wiring, and scan publication candidates/history.
-Quick runs maintenance, Show Readiness, Show Ops, Rehearsal, Show Looks, and
-the 3080 Show Monitor contracts.
+Quick runs maintenance, Show Readiness, Show Ops, Rehearsal, Show Looks and
+Show Monitor contracts. It simulates the five-panel 5090 preview and checks
+for the wrong profile, provider or workload without touching a workstation.
 Full additionally runs the complete unit suite, synthetic benchmark, and
 initializer/launcher smoke. The rehearsal contracts cover stale and paused
 status, the combined staging preview, manual takes, wall routing, event

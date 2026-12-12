@@ -30,6 +30,32 @@ def monitored(**changes):
 
 
 class ReportTests(unittest.TestCase):
+    def test_5090_worker_pairs_require_monitor_same_profile_and_workload(self):
+        for provider in ready.BRIDGES:
+            with self.subTest(provider=provider):
+                guards = dict(expected_profile="5090", expected_provider=provider, require_monitor=True)
+                opts = dict(profile="5090", provider=provider)
+                a = monitored(**opts)
+                b = monitored(**opts, fps=46, geometry_roundtrip_ms=None)
+                result = compare.compare(a, b, **guards)
+                self.assertEqual(result["expected_provider"], provider)
+                self.assertEqual(result["deltas"]["sampled_fps_mean"], 4)
+                self.assertNotIn("sampled_geometry_roundtrip_p95_ms", result["deltas"])
+                other = monitored(profile="5090", provider=next(p for p in ready.BRIDGES if p != provider))
+                wrong_pair = compare.compare(other, other, **guards)
+                self.assertFalse(wrong_pair["deltas"])
+                self.assertEqual(len(wrong_pair["reasons"]), 2)
+                self.assertTrue(all(f"expected {provider}" in reason for reason in wrong_pair["reasons"]))
+                for bad in (monitored(provider=provider), rehearsal(**opts),
+                            monitored(**opts, workload=workload(look_digest="f" * 64)),
+                            monitored(**opts, workload=workload(point_budget=200000)),
+                            other):
+                    result = compare.compare(a, bad, **guards)
+                    self.assertEqual(result["status"], "review_needed")
+                    self.assertFalse(result["deltas"])
+                old = rehearsal(**opts)
+                self.assertFalse(compare.compare(old, old, **guards)["deltas"])
+
     def test_measures_are_recalculated_and_no_identity_or_prompt_is_saved(self):
         a = monitored(private_prompt="do not expose", preset_name="private preset")
         b = monitored(fps=44, gpu_memory_mb=8100, geometry_roundtrip_ms=124)
@@ -196,24 +222,130 @@ class MonitorTests(unittest.TestCase):
         self.assertIn("STANDBY", str(table.appendRow.call_args_list))
         self.assertNotIn("private", json.dumps(result))
 
-    def test_inactive_non_3080_or_unowned_bank_cannot_inject_metrics(self):
+    def test_5090_sampler_requires_the_installed_profile_and_both_local_bridges(self):
+        observer = NS(parent=lambda: self.pipe)
+        status = dict(self.status, profile="5090")
+        self.show.par.Qualityprofile = rehearsal_tests.par("5090")
+        self.show.par.Experience = rehearsal_tests.par("installation")
+        self.pipe.nodes["ROLE_BRIDGE"] = Node(Mode="local")
+        for name in ready.BRIDGES.values():
+            self.adapter.op(name).par.Profile = rehearsal_tests.par("5090")
+        self.assertFalse(ready._dashboard(observer, status, lambda node: node))
+        self.assertNotIn("workload", status)
+        self.bank.fetch = lambda *_: ready.MONITOR_OWNERS["5090"]
+        self.assertFalse(ready._dashboard(observer, self.status, None))
+        self.assertNotIn("workload", self.status)
+        lines = ready._dashboard(observer, status, lambda node: node)
+        self.assertEqual(lines["program"], "STANDBY")
+        self.assertEqual(status["fps"], 50)
+        self.assertEqual(status["workload"]["geometry_size"], [512, 284])
+        run = ready.Rehearsal(0, 10)
+        run.add(0, status)
+        report = run.finish(1)
+        self.assertEqual(report["version"], ready.MONITOR_REPORT_VERSION)
+        self.assertEqual(report["samples"][0]["profile"], "5090")
+        self.adapter.op("DEPTH_ANYTHING_GEOMETRY_BRIDGE").par.Profile = rehearsal_tests.par(install.PROFILE)
+        invalid = dict(self.status, profile="5090")
+        self.assertIn("unavailable", ready._dashboard(observer, invalid, None)["performance"])
+        self.assertIsNone(invalid["workload"])
+        self.assertNotIn("fps", invalid)
+
+    def test_inactive_unsupported_or_unowned_bank_cannot_inject_metrics(self):
         observer = NS(parent=lambda: self.pipe)
         for bank in (None, NS(fetch=lambda *_: "elsewhere")):
             self.pipe.nodes["SHOW_MONITOR"] = bank
             self.assertFalse(ready._dashboard(observer, self.status, None))
             self.assertNotIn("workload", self.status)
-        self.assertFalse(ready._dashboard(None, {"profile": "5090"}, None))
+        self.assertFalse(ready._dashboard(None, {"profile": "4090"}, None))
 
 
 class InstallerTests(unittest.TestCase):
-    def stage(self):
-        f = rehearsal_tests.InstallerTests.stage(self)
+    def stage(self, profile=install.PROFILE):
+        f = rehearsal_tests.InstallerTests.stage(self, profile)
         f.pipe[install.RAW] = f.pipe["OUT_SOURCE_COLOR"] = NS(family="TOP")
         f.dat.text = Path(ready.__file__).read_text(encoding="utf-8")
         f.dat.module = ready
         f.ops["STATUS"] = NS(path=f.observer.path + "/STATUS")
         f.show.nodeX = f.show.nodeY = 0
+        if profile == "5090":
+            pipe = f.root.op("WORKING_PIPELINE")
+            pipe.par = NS(Displaymode=rehearsal_tests.par("single"))
+            f.show.par.Displaymode = rehearsal_tests.par("single")
+            f.show.par.Completionmode = rehearsal_tests.par("fog")
+            f.show.par.Geometryprovider = rehearsal_tests.par("moge2")
+            f.pipe["COMPLETION"] = Node(Mode="fog")
+            f.pipe["SOURCES/STREAMDIFFUSION_ADAPTER"].par = NS(Geometrysource=rehearsal_tests.par("moge2"))
+            f.pipe[install.ADAPTER + "STREAMDIFFUSION_HOST/RAW_RGB"] = NS(family="TOP")
+            f.pipe["RECONSTRUCTION/depth_to_position"] = NS(family="TOP")
+            checkout = patch.object(install.look_controls, "_checkout", return_value=f.repo)
+            checkout.start()
+            self.addCleanup(checkout.stop)
         return f
+
+    def test_5090_handoff_plans_five_panels_before_and_after_readiness_without_writes(self):
+        f = self.stage("5090")
+        original = f.dat.text
+        with patch.object(install.rp, "_ensure") as create, patch.object(install, "_pending") as module_read, \
+                patch.object(install, "_bridge_plan") as timing:
+            for exists in (False, True):
+                with self.subTest(readiness=exists), patch.dict(f.pipe, {install.ready.NODE: f.observer if exists else None}):
+                    plan = install.preview_5090_handoff(f.root, **f.options)
+                    self.assertEqual(plan["readiness"]["action"], "refresh_existing" if exists else "add_readiness_tab")
+                    self.assertEqual(plan["show_ops"]["action"], "add_show_ops")
+                    self.assertEqual(plan["rehearsal"]["action"],
+                                     "add_rehearsal_tab" if exists else "add_rehearsal_after_readiness")
+                    self.assertEqual(plan["show_looks"]["action"], "add_show_looks")
+                    self.assertEqual(plan["show_monitor"]["action"],
+                                     "add_show_monitor" if exists else "add_show_monitor_after_readiness")
+                    self.assertEqual(plan["show_monitor"]["profile"], "5090")
+                    self.assertEqual(plan["timing_upgrade"], "deferred")
+                    self.assertEqual(plan["worker_candidates"]["status"], "deferred")
+                    self.assertEqual(plan["comparison"], dict(expected_profile="5090", require_monitor=True,
+                                                              allow_provider_change=False, report_version=ready.MONITOR_REPORT_VERSION))
+                    for flag in ("saved", "applied", "bridges_changed", "look_files_changed", "launcher_changed",
+                                 "worker_environments_changed", "models_started", "projector_mapping_changed",
+                                 "live_visual_acceptance"):
+                        self.assertIs(plan[flag], False)
+                    if not exists:
+                        with self.assertRaisesRegex(ValueError, "verify Show Readiness"):
+                            install.install(f.root, **f.options)
+            create.assert_not_called()
+            module_read.assert_not_called()
+            timing.assert_not_called()
+        self.assertEqual(f.dat.text, original)
+        self.assertEqual(f.show.customPages, [])
+        self.assertFalse((f.repo / "runtime").exists())
+
+    def test_5090_handoff_rejects_cross_machine_incomplete_or_custom_stages(self):
+        f = self.stage("5090")
+        with patch.object(install.rp, "_ensure") as create:
+            for change in (dict(expected_profile=install.PROFILE), dict(expected_profile="4090"),
+                           dict(working_name="other-5090.toe"), dict(backup_path=f.wrong),
+                           dict(backup_path=f.repo / "projects" / f.project.name)):
+                with self.subTest(change=change), self.assertRaises(ValueError):
+                    install.preview_5090_handoff(f.root, **dict(f.options, **change))
+            with self.assertRaisesRegex(ValueError, "tag does not match"):
+                install.install(f.root, working_name=f.project.name, backup_path=f.options["backup_path"])
+            for name in install.ready.GEOMETRY_BRIDGES:
+                with patch.object(f.adapter[name].par, "Profile", rehearsal_tests.par(install.PROFILE)), \
+                        self.assertRaisesRegex(ValueError, name):
+                    install.preview_5090_handoff(f.root, **f.options)
+            for top in (install.RAW, "OUT_SOURCE_COLOR", "RECONSTRUCTION/depth_to_position"):
+                with patch.dict(f.pipe, {top: None}), self.assertRaisesRegex(ValueError, "preview TOP"):
+                    install.preview_5090_handoff(f.root, **f.options)
+            with patch.dict(f.pipe, {install.NODE: NS(fetch=lambda *_: install.OWNER)}), \
+                    self.assertRaisesRegex(RuntimeError, "unrecognized"):
+                install.preview_5090_handoff(f.root, **f.options)
+            with patch.object(f.dat, "par", NS(file=rehearsal_tests.par("linked.py")), create=True), \
+                    self.assertRaisesRegex(ValueError, "external"):
+                install.preview_5090_handoff(f.root, **f.options)
+            f.dat.text = f.dat.text.replace("\n", "\r\n")
+            self.assertFalse(install.preview_5090_handoff(f.root, **f.options)["show_monitor"]["refresh_readiness"])
+            f.dat.text = "private edit"
+            with self.assertRaisesRegex(ValueError, "Unrecognized Readiness"):
+                install.preview_5090_handoff(f.root, **f.options)
+            create.assert_not_called()
+        self.assertEqual(f.dat.text, "private edit")
 
     def test_preview_verifies_links_target_rollback_and_collisions(self):
         f = self.stage()
@@ -237,13 +369,19 @@ class InstallerTests(unittest.TestCase):
             writer.assert_not_called()
 
     def test_simulated_install_and_open_close_without_show_ops_takes(self):
-        f = self.stage()
+        for profile in (install.PROFILE, "5090"):
+            with self.subTest(profile=profile):
+                self._install_and_check(profile)
+
+    def _install_and_check(self, profile):
+        f = self.stage(profile)
         built = {}
+        storage = {}
 
         def ensure(parent, kind, name, report):
             node = NS(name=name, path=parent.path + "/" + name, viewer=True, parent=lambda: parent,
                       op=built.get, module=monitor_module() if name == "monitor_runtime" else None,
-                      store=Mock(), fetch=lambda *_: install.OWNER, openViewer=Mock(), closeViewer=Mock())
+                      store=storage.__setitem__, fetch=storage.get, openViewer=Mock(), closeViewer=Mock())
             built[name] = node
             return node
 
@@ -258,6 +396,8 @@ class InstallerTests(unittest.TestCase):
             result = install.install(f.root, **f.options)
             self.assertEqual({args.args[3] for args in custom.call_args_list}, set(install.BUTTONS))
         self.assertFalse(result["opened"] or result["routes_changed"] or result["saved"])
+        self.assertEqual(result["profile"], profile)
+        self.assertEqual(storage["managed_owner"], ready.MONITOR_OWNERS[profile])
         panel = built["DASHBOARD"]
         panel.openViewer.assert_not_called()
         self.assertFalse(panel.viewer)
@@ -273,7 +413,21 @@ class InstallerTests(unittest.TestCase):
         panel.openViewer.assert_called_once_with(unique=False, borders=True)
         scope["onPulse"](NS(name="Monclose", owner=f.show))
         panel.closeViewer.assert_called_once_with()
-        f.project.name = "wrong-5090.toe"
+        if profile == "5090":
+            with patch.object(f.adapter["MOGE2_BRIDGE"].par, "Profile", rehearsal_tests.par(install.PROFILE)), \
+                    self.assertRaises(RuntimeError):
+                scope["onPulse"](NS(name="Monopen", owner=f.show))
+            bank = built[install.NODE]
+            f.pipe[install.NODE] = bank
+            page = NS(name=install.PAGE)
+            f.show.customPages.append(page)
+            for name in install.BUTTONS:
+                setattr(f.show.par, name, NS(page=page))
+            self.assertEqual(install.preview_5090_handoff(f.root, **f.options)["show_monitor"]["action"],
+                             "review_existing")
+            with self.assertRaisesRegex(RuntimeError, "refusing to replace"):
+                install.install(f.root, **f.options)
+        f.project.name = f.wrong.name
         with self.assertRaises(RuntimeError):
             scope["onPulse"](NS(name="Monopen", owner=f.show))
 
@@ -289,7 +443,12 @@ class InstallerTests(unittest.TestCase):
                 compile(node.text, node.name, "eval")
 
     def test_timing_upgrade_optional_stopped_only_and_no_writes_on_mixed_sources(self):
-        f = self.stage()
+        for profile in (install.PROFILE, "5090"):
+            with self.subTest(profile=profile):
+                self._check_timing(profile)
+
+    def _check_timing(self, profile):
+        f = self.stage(profile)
         f.root.op = {"WORKING_PIPELINE": f.root.op("WORKING_PIPELINE"),
                      "WORKING_PIPELINE/SHOW_READINESS": f.observer}.get
         hint = "_EMBEDDED_FLEXGPU_SRC = %r" % str(f.repo / "src")
@@ -299,7 +458,7 @@ class InstallerTests(unittest.TestCase):
         dats = []
         for name in install.ready.GEOMETRY_BRIDGES:
             dat = NS(text=old, family="DAT", module=NS(status=lambda: {"state": "disabled"}))
-            node = Node(Enabled=False, Resultvalid=False, Profile=install.PROFILE)
+            node = Node(Enabled=False, Resultvalid=False, Profile=profile)
             node.nodes["bridge_runtime"] = dat
             f.pipe[install.ADAPTER + name] = node
             dats.append(dat)
@@ -307,6 +466,7 @@ class InstallerTests(unittest.TestCase):
                 patch.object(install, "BRIDGE_DIGEST", digest):
             preview = install.upgrade_timing(f.root, **f.options)
             self.assertEqual(preview["status"], "preview")
+            self.assertEqual(preview["profile"], profile)
             self.assertEqual([d.text for d in dats], [old, old])
             node.par.Enabled = rehearsal_tests.par(True)
             with self.assertRaisesRegex(ValueError, "disabled"):

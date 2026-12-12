@@ -184,6 +184,21 @@ class CliTests(unittest.TestCase):
         self.assertIn("two v3", " ".join(summary["reasons"]))
         self.assertEqual(summary["deltas"], {})
 
+    def test_expected_provider_checks_the_recorded_route_not_filenames(self):
+        code, out, err = self.invoke("--expected-provider", "moge2", "--json")
+        self.assertEqual(code, 1, err)
+        summary = json.loads(out)
+        self.assertEqual(summary["expected_provider"], "moge2")
+        self.assertEqual(summary["reasons"], ["Candidate: recorded geometry provider does not match expected moge2."])
+        self.assertEqual(summary["deltas"], {})
+        with self.assertRaisesRegex(tool.ReportError, "not both"):
+            tool.compare(rehearsal(), rehearsal(), expected_provider="moge2", allow_provider_change=True)
+        with self.assertRaises(tool.ReportError):
+            tool.compare(rehearsal(), rehearsal(), expected_provider="unknown")
+        with self.assertRaises(SystemExit) as err:
+            self.invoke("--expected-provider", "moge2", "--allow-provider-change")
+        self.assertEqual(err.exception.code, 2)
+
     @unittest.skipUnless(sys.platform == "win32" and POWERSHELL, "Windows PowerShell wrapper")
     def test_powershell_wrapper_handles_local_filenames_and_return_codes(self):
         import os
@@ -199,10 +214,12 @@ class CliTests(unittest.TestCase):
         result = subprocess.run(cmd + ["-AllowProviderChange"], **settings)
         self.assertEqual(result.returncode, 0, result.stderr)
         self.assertEqual(json.loads(result.stdout)["comparison"], "provider_ab")
-        result = subprocess.run(cmd + ["-AllowProviderChange", "-ExpectedProfile", "5090", "-RequireMonitor"], **settings)
+        result = subprocess.run(cmd + ["-ExpectedProvider", "MoGe2", "-ExpectedProfile", "5090", "-RequireMonitor"], **settings)
         self.assertEqual(result.returncode, 1, result.stderr)
         guarded = json.loads(result.stdout)
         self.assertEqual(guarded["expected_profile"], "5090")
+        self.assertEqual(guarded["expected_provider"], "moge2")
+        self.assertIn("expected moge2", " ".join(guarded["reasons"]))
         self.assertTrue(guarded["require_monitor"])
         self.assertIn("expected 5090", " ".join(guarded["reasons"]))
         self.assertEqual(guarded["deltas"], {})

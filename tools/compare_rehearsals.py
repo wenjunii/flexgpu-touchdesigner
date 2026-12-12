@@ -166,16 +166,23 @@ def summarize(report):
     )
 
 
-def compare(baseline, candidate, *, allow_provider_change=False, expected_profile=None, require_monitor=False):
+def compare(baseline, candidate, *, allow_provider_change=False, expected_profile=None,
+            expected_provider=None, require_monitor=False):
     if expected_profile is not None and expected_profile not in runtime.PROFILES:
         raise ReportError("Choose a supported expected GPU profile.")
+    if expected_provider is not None:
+        if not isinstance(expected_provider, str) or expected_provider not in runtime.BRIDGES:
+            raise ReportError("Choose a supported expected geometry provider.")
+        if allow_provider_change:
+            raise ReportError("Choose an expected provider or a provider A/B comparison, not both.")
     baseline, candidate = summarize(baseline), summarize(candidate)
     reasons = [f"{name}: {reason}" for name, side in (("Baseline", baseline), ("Candidate", candidate))
                for reason in side["issues"]]
-    if expected_profile is not None:
-        for name, side in (("Baseline", baseline), ("Candidate", candidate)):
-            if side["settings"]["profile"] != expected_profile:
-                reasons.append(f"{name}: recorded GPU profile does not match expected {expected_profile}.")
+    for name, side in (("Baseline", baseline), ("Candidate", candidate)):
+        if expected_profile is not None and side["settings"]["profile"] != expected_profile:
+            reasons.append(f"{name}: recorded GPU profile does not match expected {expected_profile}.")
+        if expected_provider is not None and side["settings"]["provider"] != expected_provider:
+            reasons.append(f"{name}: recorded geometry provider does not match expected {expected_provider}.")
     provider_changed = False
     monitored = baseline["report_version"] == runtime.MONITOR_REPORT_VERSION
     same_version = baseline["report_version"] == candidate["report_version"]
@@ -192,7 +199,7 @@ def compare(baseline, candidate, *, allow_provider_change=False, expected_profil
         if a is not None and b is not None and a != b:
             if key == "provider":
                 provider_changed = True
-                if not allow_provider_change:
+                if not allow_provider_change and expected_provider is None:
                     reasons.append("Geometry providers differ; explicitly select a provider A/B comparison.")
             else:
                 reasons.append(f"{label} differs between runs.")
@@ -215,7 +222,8 @@ def compare(baseline, candidate, *, allow_provider_change=False, expected_profil
 
     return dict(version="flexgpu-rehearsal-comparison/v1", status="review_needed" if reasons else "comparable",
                 comparison=None if reasons else ("provider_ab" if provider_changed else "same_provider"),
-                expected_profile=expected_profile, require_monitor=require_monitor, baseline=baseline, candidate=candidate,
+                expected_profile=expected_profile, expected_provider=expected_provider,
+                require_monitor=require_monitor, baseline=baseline, candidate=candidate,
                 reasons=reasons, deltas=deltas,
                 limitations=LIMITATIONS + (("Legacy v2 lacks look, RGB/XYZ resolution and geometry settings.",)
                                            if not (monitored and same_version) else ()), live_visual_acceptance=False)
@@ -285,7 +293,10 @@ def main(argv=None):
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--baseline", required=True, type=Path)
     parser.add_argument("--candidate", required=True, type=Path)
-    parser.add_argument("--allow-provider-change", action="store_true")
+    providers = parser.add_mutually_exclusive_group()
+    providers.add_argument("--allow-provider-change", action="store_true")
+    providers.add_argument("--expected-provider", choices=tuple(runtime.BRIDGES),
+                           help="Require both reports to use this geometry provider.")
     parser.add_argument("--require-monitor", action="store_true",
                         help="Require two v3 reports with matching monitored workloads.")
     parser.add_argument("--expected-profile", choices=runtime.PROFILES,
@@ -297,7 +308,8 @@ def main(argv=None):
         if args.baseline.samefile(args.candidate):
             raise ReportError("Choose two distinct rehearsal files.")
         result = compare(baseline, candidate, allow_provider_change=args.allow_provider_change,
-                         expected_profile=args.expected_profile, require_monitor=args.require_monitor)
+                         expected_profile=args.expected_profile, expected_provider=args.expected_provider,
+                         require_monitor=args.require_monitor)
     except (ReportError, OSError) as error:
         message = str(error) if isinstance(error, ReportError) else "Could not access both local reports."
         print(f"[FlexShow rehearsal comparison] {message}", file=sys.stderr)

@@ -1,14 +1,16 @@
-"""Opt-in 3080 operator monitor: no worker launches, takes, file writes or saves."""
+"""Opt-in operator monitor: 3080 by default, 5090 only on an explicit stage."""
 from __future__ import annotations
 
 import hashlib
 from pathlib import Path
 
 try:
+    import show_looks as look_controls
     import show_looks_runtime as looks
     import show_monitor_runtime as monitor
     import show_rehearsal as rehearsal
 except ImportError:
+    from touchdesigner import show_looks as look_controls
     from touchdesigner import show_looks_runtime as looks
     from touchdesigner import show_monitor_runtime as monitor
     from touchdesigner import show_rehearsal as rehearsal
@@ -24,11 +26,12 @@ BUTTONS = {"Monopen": "Open Monitor", "Monclose": "Close Monitor"}
 ADAPTER = "SOURCES/STREAMDIFFUSION_ADAPTER/"
 RAW = ADAPTER + "STREAMDIFFUSION_HOST/OUT_RAW"
 WALLS = rehearsal.runtime.WALLS
-# Allow only the published, unmodified embedded sources from #38 / #43 / #44.
+# Allow only the published, unmodified embedded sources from #38 / #43 / #44 / #49.
 READINESS_DIGESTS = {
     "3ce80748a2d3d70d83149d616a50412ffbd6577e3065b4c90a5bf1165e8cf3ba",
     "708da185b14b517b7fd59eb200047e4af2a9b29ec64e938166c80404c967ddca",
     "23f68fbfa6c6f7500d8343f7ec7b73214243a27d5d3220de28bd82cd521f205e",
+    "ab88d866e1015b0f9607e0a5abebbe390d746480fc6716b45a4db5d5e7a779f9",
 }
 BRIDGE_DIGEST = "a549a496943cd3a371753e81ee43a4a412cac398218bf438075a07c19d88fdaf"
 
@@ -44,7 +47,9 @@ def _source():
     return source + f"\nLOOK_SPECS = {specs!r}\nSCALES = {looks.PROVIDER_SCALE!r}\n"
 
 
-def _callback():
+def _callback(expected_profile=PROFILE):
+    tag = looks._machine_tag(expected_profile)
+    owner = rehearsal.runtime.MONITOR_OWNERS[expected_profile]
     return f"""def onPulse(par):
     bank = parent()
     panel = bank.op('DASHBOARD')
@@ -53,58 +58,101 @@ def _callback():
     elif par.name == 'Monopen':
         pipe = bank.parent()
         rt = pipe.op('SHOW_READINESS/readiness_runtime').module
-        if (bank.fetch('managed_owner', None) != {OWNER!r}
+        if (bank.fetch('managed_owner', None) != {owner!r}
                 or pipe.path != {looks.PIPE!r} or par.owner != pipe.op('SHOW_CONTROL')
-                or par.owner.par.Qualityprofile.eval() != {PROFILE!r}
+                or par.owner.par.Qualityprofile.eval() != {expected_profile!r}
                 or pipe.op('ROLE_BRIDGE').par.Mode.eval() != 'local'
-                or not rt._rehearsal_project_matches(project.name, {PROFILE!r}, '3080')):
-            raise RuntimeError('Open the local 3080 monitoring stage.')
+                or not rt._rehearsal_project_matches(project.name, {expected_profile!r}, {tag!r})
+                or ({expected_profile!r} == '5090' and not rt._monitor_5090_matches(pipe))):
+            raise RuntimeError('Open the local {tag} monitoring stage and check its profiles.')
         panel.openViewer(unique=False, borders=True)
 """
 
 
-def _prepare(root, backup_path, working_name):
-    options = dict(backup_path=backup_path, working_name=working_name, expected_profile=PROFILE)
-    show, observer, dat, source, _, _, _ = rehearsal._prepare(root, **options)
+def _check_source(dat, source):
+    if dat is None or getattr(dat, "family", None) != "DAT":
+        raise ValueError("Verify the embedded Readiness DAT before updating")
+    if rp._value(dat, "file", ""):
+        raise ValueError("Use the embedded, not an external, Readiness DAT")
+    if dat.text.replace("\r\n", "\n") != source and _digest(dat.text) not in READINESS_DIGESTS:
+        raise ValueError("Unrecognized Readiness source; review it without overwriting local changes")
+
+
+def _prepare(root, backup_path, working_name, expected_profile, *, handoff=False):
+    options = dict(backup_path=backup_path, working_name=working_name, expected_profile=expected_profile)
+    show, observer, dat, source, _, _, _ = rehearsal._prepare(root, **options, planned_readiness=handoff)
     pipe = root.op("WORKING_PIPELINE")
     if pipe.path != looks.PIPE or show.path != looks.SHOW:
         raise ValueError("Expected the managed FlexGPU installation")
-    if (pipe.op(NODE) is not None or any(page.name == PAGE for page in show.customPages)
-            or any(rp._par(show, name) is not None for name in BUTTONS)):
+    existing = pipe.op(NODE)
+    page_used = any(page.name == PAGE for page in show.customPages)
+    buttons = [rp._par(show, name) for name in BUTTONS]
+    if handoff and existing is not None:
+        if (observer is None or not page_used
+                or existing.fetch("managed_owner", None) != rehearsal.runtime.MONITOR_OWNERS[expected_profile]
+                or any(p is None or p.page.name != PAGE for p in buttons)
+                or any(existing.op(n) is None for n in ("DASHBOARD", "monitor_runtime", "monitor_pulses", "PERFORMANCE"))):
+            raise RuntimeError("Show Monitor is unrecognized or incomplete; review it without reinstalling")
+    elif existing is not None or page_used or any(p is not None for p in buttons):
         raise RuntimeError("Show Monitor already present or names occupied; refusing to replace controls")
-    for name in (RAW, "OUT_SOURCE_COLOR", *(n for group in WALLS.values() for n in group)):
+    tops = [RAW, "OUT_SOURCE_COLOR", *(n for group in WALLS.values() for n in group)]
+    if expected_profile == "5090":
+        project = rp._symbol("project")
+        looks._project_repo(rehearsal._checkout(), project.folder, project.name, expected_profile=expected_profile)
+        looks.context(pipe, show, expected_profile=expected_profile)
+        tops.extend((ADAPTER + "STREAMDIFFUSION_HOST/RAW_RGB", "RECONSTRUCTION/depth_to_position"))
+    for name in tops:
         if getattr(pipe.op(name), "family", None) != "TOP":
             raise ValueError("Required public preview TOP is missing: " + name)
-    if rp._value(dat, "file", ""):
-        raise ValueError("Use the embedded, not an external, Readiness DAT")
-    if dat.text != source and _digest(dat.text) not in READINESS_DIGESTS:
-        raise ValueError("Unrecognized Readiness source; review it without overwriting local changes")
+    if dat is not None:
+        _check_source(dat, source)
     compile(_source(), "monitor_runtime", "exec")
-    compile(_callback(), "monitor_pulses", "exec")
+    compile(_callback(expected_profile), "monitor_pulses", "exec")
     return pipe, show, observer, dat, source
 
 
-def preview_install(root, *, backup_path, working_name):
-    _, _, _, dat, source = _prepare(root, backup_path, working_name)
-    return dict(status="preview", profile=PROFILE, action="add_show_monitor", refresh_readiness=dat.text != source,
+def _preview(root, *, backup_path, working_name, expected_profile, handoff=False):
+    pipe, _, _, dat, source = _prepare(root, backup_path, working_name, expected_profile, handoff=handoff)
+    action = "add_show_monitor_after_readiness" if dat is None else "add_show_monitor"
+    if pipe.op(NODE) is not None:
+        action = "review_existing"
+    return dict(status="preview", profile=expected_profile, action=action,
+                refresh_readiness=dat is not None and dat.text.replace("\r\n", "\n") != source,
                 applied=False, saved=False, opened=False, routes_changed=False, models_started=False,
                 bridges_changed=False, live_visual_acceptance=False)
 
 
-def _bridge_plan(root, backup_path, working_name):
+def preview_install(root, *, backup_path, working_name, expected_profile=PROFILE):
+    return _preview(root, backup_path=backup_path, working_name=working_name, expected_profile=expected_profile)
+
+
+def preview_5090_handoff(root, *, expected_profile, backup_path, working_name):
+    """Plan five pages on one 5090 stage. Never load a DAT module, install or start anything."""
+    options = dict(expected_profile=expected_profile, backup_path=backup_path, working_name=working_name)
+    plan = look_controls.preview_5090_handoff(root, **options)
+    return dict(plan, show_monitor=_preview(root, **options, handoff=True),
+                timing_upgrade="deferred", bridges_changed=False,
+                comparison=dict(expected_profile=expected_profile, require_monitor=True,
+                                allow_provider_change=False, report_version=rehearsal.runtime.MONITOR_REPORT_VERSION))
+
+
+def _bridge_plan(root, backup_path, working_name, expected_profile):
     # A separate, optional maintenance operation. No DAT writes during preview
     # or the dashboard install, and never reset an enabled bridge.
     if not isinstance(working_name, str) or not working_name.strip():
         raise ValueError("Provide the exact staging TOE basename")
-    pipe, show, _, _ = ready._prepare_install(root, PROFILE, backup_path, working_name)
+    tag = looks._machine_tag(expected_profile)
+    pipe, show, _, observer_source = ready._prepare_install(root, expected_profile, backup_path, working_name)
     repo = rehearsal._checkout()
     if (Path(rp._symbol("project").folder).resolve(strict=True) != repo / "projects"
             or pipe.path != looks.PIPE or show.path != looks.SHOW
             or rp._value(pipe.op("ROLE_BRIDGE"), "Mode") != "local"
             or rp._value(show, "Experience") not in ("installation", "combined")):
-        raise ValueError("Use the local 3080 installation staging copy in this checkout")
+        raise ValueError(f"Use the local {tag} installation staging copy in this checkout")
     observer = ready._owned(root)
-    if _pending(observer.op("readiness_runtime")):
+    observer_dat = observer.op("readiness_runtime")
+    _check_source(observer_dat, observer_source)
+    if _pending(observer_dat):
         raise RuntimeError("Finish and export the rehearsal first")
     hint = "_EMBEDDED_FLEXGPU_SRC = %r" % str(repo / "src")
     report = rp.BuildReport()
@@ -130,9 +178,9 @@ def _bridge_plan(root, backup_path, working_name):
     return changes, source
 
 
-def upgrade_timing(root, *, backup_path, working_name, apply=False):
+def upgrade_timing(root, *, backup_path, working_name, expected_profile=PROFILE, apply=False):
     """Optional preview-first refresh for pre-monitor embedded bridges."""
-    changes, source = _bridge_plan(root, backup_path, working_name)
+    changes, source = _bridge_plan(root, backup_path, working_name, expected_profile)
     if apply is True:
         written = []
         try:
@@ -145,7 +193,8 @@ def upgrade_timing(root, *, backup_path, working_name, apply=False):
             for dat, old in reversed(written):
                 dat.text = old
             raise
-    return dict(status="updated" if apply is True else "preview", bridges=[item[0] for item in changes],
+    return dict(status="updated" if apply is True else "preview", profile=expected_profile,
+                bridges=[item[0] for item in changes],
                 saved=False, routes_changed=False, models_started=False)
 
 
@@ -226,15 +275,15 @@ def _dashboard(bank, observer, report):
     return dash
 
 
-def install(root, *, backup_path, working_name):
+def install(root, *, backup_path, working_name, expected_profile=PROFILE):
     """Install on a named local copy only. Leave the dashboard closed."""
-    pipe, show, observer, dat, source = _prepare(root, backup_path, working_name)
+    pipe, show, observer, dat, source = _prepare(root, backup_path, working_name, expected_profile)
     if _pending(dat):
         raise RuntimeError("Finish and export the rehearsal first")
     report = rp.BuildReport()
     bank = rp._ensure(pipe, "baseCOMP", NODE, report)
     rp._style(bank, show.nodeX + 680, show.nodeY - 340, (0.07, 0.39, 0.35),
-              "3080 operator monitor / no audience routing", 245, 90)
+              f"{looks._machine_tag(expected_profile)} operator monitor / no audience routing", 245, 90)
     pulses = rp._ensure(bank, "parameterexecuteDAT", "monitor_pulses", report)
     _settings(pulses, active=False)
     runtime = rp._text(bank, "monitor_runtime", _source(), report)
@@ -251,12 +300,13 @@ def install(root, *, backup_path, working_name):
     page = rp._page(show, PAGE)
     for name, label in BUTTONS.items():
         _require(rp._custom(show, page, "Pulse", name, False, label=label) is not None, label)
-    pulses.text = _callback()
+    pulses.text = _callback(expected_profile)
     _settings(pulses, op=show.path, pars=" ".join(BUTTONS), valuechange=False, onpulse=True)
-    if dat.text != source:
+    if dat.text.replace("\r\n", "\n") != source:
         dat.text = source
-    _require(getattr(dat.module, "MONITOR_OWNER", None) == OWNER, "readiness sampler")
-    bank.store("managed_owner", OWNER)
+    owner = rehearsal.runtime.MONITOR_OWNERS[expected_profile]
+    _require(getattr(dat.module, "MONITOR_OWNERS", {}).get(expected_profile) == owner, "readiness sampler")
+    bank.store("managed_owner", owner)
     _settings(pulses, active=True)
-    return dict(status="installed", profile=PROFILE, dashboard=dash.path, saved=False, opened=False,
+    return dict(status="installed", profile=expected_profile, dashboard=dash.path, saved=False, opened=False,
                 models_started=False, routes_changed=False, bridges_changed=False, live_visual_acceptance=False)

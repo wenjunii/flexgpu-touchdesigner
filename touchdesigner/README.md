@@ -548,7 +548,14 @@ defaults are neutral, and the grade is weighted by actual point coverage so
 disocclusion fog/background remains unchanged. Installing the tab therefore
 does not intentionally change an accepted visual.
 
-### Monitor the 3080 installation
+### Monitor a local installation
+
+For a later 5090 upgrade, start with the
+[five-panel preview](../docs/SHOW_READINESS.md#prepare-a-later-5090-update).
+Use `expected_profile='5090'` consistently, including on the monitor installer.
+Never copy the 3080 monitor bank, callbacks, or working TOE. Compare the
+5090's own reports with `-ExpectedProfile 5090 -RequireMonitor` plus
+`-ExpectedProvider moge2` or `-ExpectedProvider depth_anything` for that trial.
 
 On a separate 3080 staging copy with Readiness and Rehearsal, follow the
 [Show Monitor preflight](../docs/SHOW_READINESS.md#3080-show-monitor).
