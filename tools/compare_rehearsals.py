@@ -1,4 +1,4 @@
-"""Compare two local FlexGPU v2 rehearsal reports without opening TouchDesigner."""
+"""Compare two local FlexGPU v2 or v3 reports without opening TouchDesigner."""
 from __future__ import annotations
 
 import argparse
@@ -23,6 +23,12 @@ TIMING_FIELDS = (
     ("frame_time_ms", "sampled_frame_interval_p95_ms", "Frame interval p95 (ms)"),
     ("geometry_age_ms", "sampled_geometry_age_p95_ms", "Geometry age p95 (ms)"),
 )
+MONITOR_FIELDS = (
+    ("fps", "sampled_fps_mean", "Mean sampled TD FPS"),
+    ("gpu_memory_mb", "sampled_gpu_memory_peak_mb", "Peak GPU memory (MB)"),
+    ("geometry_roundtrip_ms", "sampled_geometry_roundtrip_p95_ms", "Geometry round trip p95 (ms)"),
+)
+WORKLOAD = runtime.WORKLOAD
 LIMITATIONS = (
     "Frame timing, freshness, and recovery are sampled metadata, not exact downtime or GPU latency.",
     "Use the same source, generator settings, and rehearsal actions. Reports cannot verify those, wall visuals, or thermal performance.",
@@ -51,7 +57,7 @@ def _choice(value, choices, label):
     raise ReportError(f"Invalid {label}.")
 
 
-def _row(value, elapsed, previous):
+def _row(value, elapsed, previous, monitored):
     if not isinstance(value, dict) or not isinstance(value.get("code"), str) or not value["code"]:
         raise ReportError("Invalid readiness sample.")
     stamp = _number(value.get("elapsed_s"), "sample time", maximum=elapsed)
@@ -62,19 +68,33 @@ def _row(value, elapsed, previous):
     if (not isinstance(size, list) or len(size) != 2
             or any(v is not None and (type(v) is not int or not 0 <= v <= 65536) for v in size)):
         raise ReportError("Invalid sampled wall resolution.")
+    extra = {}
+    if monitored:
+        try:
+            workload = runtime.checked_workload(value.get("workload"))
+        except ValueError as exc:
+            raise ReportError(str(exc)) from None
+        extra = dict(workload=workload,
+                     fps=_number(value.get("fps"), "TD FPS", maximum=10000, nullable=True),
+                     gpu_memory_mb=_number(value.get("gpu_memory_mb"), "GPU memory", maximum=1048576, nullable=True),
+                     geometry_roundtrip_ms=_number(value.get("geometry_roundtrip_ms"), "round trip", nullable=True))
+    elif "workload" in value:
+        raise ReportError("Monitor samples require a v3 report.")
     return dict(
         elapsed_s=stamp, code=value["code"], wall_size=tuple(size),
         profile=_choice(value.get("profile"), runtime.PROFILES, "GPU profile"),
         provider=_choice(value.get("provider"), runtime.BRIDGES, "geometry provider"),
         display_mode=_choice(value.get("display_mode"), runtime.WALLS, "wall layout"),
         **{key: _number(value.get(key), label, nullable=True) for key, _, label in TIMING_FIELDS},
+        **extra,
     )
 
 
 def summarize(report):
     """Recalculate metrics from validated samples and marks, not cached totals."""
-    if not isinstance(report, dict) or report.get("version") != runtime.REPORT_VERSION:
-        raise ReportError("Expected a FlexGPU v2 rehearsal report. Export a new rehearsal if needed.")
+    if not isinstance(report, dict) or report.get("version") not in (runtime.REPORT_VERSION, runtime.MONITOR_REPORT_VERSION):
+        raise ReportError("Expected a FlexGPU v2 or v3 rehearsal report. Export a new rehearsal if needed.")
+    monitored = report["version"] == runtime.MONITOR_REPORT_VERSION
     if report.get("live_visual_acceptance") is not False:
         raise ReportError("Expected a metadata-only rehearsal report.")
     duration = report.get("requested_duration_s")
@@ -92,7 +112,7 @@ def summarize(report):
     run = runtime.Rehearsal(0, duration)
     previous = None
     for value in rows:
-        sample = _row(value, elapsed, previous)
+        sample = _row(value, elapsed, previous, monitored)
         run.rows.append(sample)
         previous = sample["elapsed_s"]
 
@@ -126,18 +146,27 @@ def summarize(report):
     if not live:
         issues.append("No samples showed advancing live geometry and wall feeds.")
 
+    if monitored:
+        for key, label in WORKLOAD.items():
+            values = {(row["workload"] or {}).get(key) for row in run.rows}
+            scope[key] = next(iter(values)) if len(values) == 1 else None
+            if scope[key] is None:
+                reason = "changed during the run" if len(values) > 1 else "was not verified"
+                issues.append(f"{label} {reason}.")
+    metrics = TIMING_FIELDS + (MONITOR_FIELDS if monitored else ())
     return dict(
+        report_version=report["version"],
         settings=scope, elapsed_s=elapsed, sample_count=count, coverage_pct=round(coverage, 2),
         live_samples=live, live_sample_pct=round(100 * live / count, 2) if count else None,
         stale_samples=stale, stale_sample_pct=round(100 * stale / count, 2) if count else None,
         timing_sample_counts={metric: sum(row[key] is not None for row in run.rows)
-                              for key, metric, _ in TIMING_FIELDS},
+                              for key, metric, _ in metrics},
         recovery_seconds=[entry["seconds_to_observed_live"] for entry in stats["worker_recoveries"]],
-        issues=issues, **{metric: stats[metric] for _, metric, _ in TIMING_FIELDS},
+        issues=issues, **{metric: stats.get(metric) for _, metric, _ in metrics},
     )
 
 
-def compare(baseline, candidate, *, allow_provider_change=False, expected_profile=None):
+def compare(baseline, candidate, *, allow_provider_change=False, expected_profile=None, require_monitor=False):
     if expected_profile is not None and expected_profile not in runtime.PROFILES:
         raise ReportError("Choose a supported expected GPU profile.")
     baseline, candidate = summarize(baseline), summarize(candidate)
@@ -148,6 +177,16 @@ def compare(baseline, candidate, *, allow_provider_change=False, expected_profil
             if side["settings"]["profile"] != expected_profile:
                 reasons.append(f"{name}: recorded GPU profile does not match expected {expected_profile}.")
     provider_changed = False
+    monitored = baseline["report_version"] == runtime.MONITOR_REPORT_VERSION
+    same_version = baseline["report_version"] == candidate["report_version"]
+    if not same_version:
+        reasons.append("Report versions differ; export both runs with the same recorder.")
+    elif require_monitor and not monitored:
+        reasons.append("Show Monitor required: export two v3 rehearsals to verify look and geometry settings.")
+    elif monitored:
+        for key, label in WORKLOAD.items():
+            if baseline["settings"][key] != candidate["settings"][key]:
+                reasons.append(f"{label} differs between runs.")
     for key, label in zip(SETTINGS, SETTING_LABELS):
         a, b = (side["settings"][key] for side in (baseline, candidate))
         if a is not None and b is not None and a != b:
@@ -168,7 +207,7 @@ def compare(baseline, candidate, *, allow_provider_change=False, expected_profil
     if not reasons:
         for key in ("live_sample_pct", "stale_sample_pct"):
             deltas[key] = round(candidate[key] - baseline[key], 2)
-        for _, metric, _ in TIMING_FIELDS:
+        for _, metric, _ in TIMING_FIELDS + (MONITOR_FIELDS if monitored else ()):
             if all(side["timing_sample_counts"][metric] >= MIN_SAMPLES for side in (baseline, candidate)):
                 deltas[metric] = round(candidate[metric] - baseline[metric], 3)
         if all(len(values) == 1 and values[0] is not None for values in recoveries):
@@ -176,9 +215,10 @@ def compare(baseline, candidate, *, allow_provider_change=False, expected_profil
 
     return dict(version="flexgpu-rehearsal-comparison/v1", status="review_needed" if reasons else "comparable",
                 comparison=None if reasons else ("provider_ab" if provider_changed else "same_provider"),
-                expected_profile=expected_profile, baseline=baseline, candidate=candidate,
+                expected_profile=expected_profile, require_monitor=require_monitor, baseline=baseline, candidate=candidate,
                 reasons=reasons, deltas=deltas,
-                limitations=LIMITATIONS, live_visual_acceptance=False)
+                limitations=LIMITATIONS + (("Legacy v2 lacks look, RGB/XYZ resolution and geometry settings.",)
+                                           if not (monitored and same_version) else ()), live_visual_acceptance=False)
 
 
 def _read(path):
@@ -211,15 +251,23 @@ def _text(result):
         profile, provider, layout, size = (side["settings"][key] for key in SETTINGS)
         wall = f"{size[0]}x{size[1]}" if size is not None else "unknown"
         yield f"{label}: {profile or 'unknown'} / {provider or 'unknown'} / {layout or 'unknown'} / {wall}"
+        if side["report_version"] == runtime.MONITOR_REPORT_VERSION:
+            s = side["settings"]
+            sizes = ["%dx%d" % s[k] if s[k] else "n/a" for k in ("source_size", "geometry_size")]
+            yield (f"  RGB {sizes[0]} / XYZ {sizes[1]} / {s['capture_fps'] or 'n/a'} Hz / "
+                   f"{s['point_budget'] or 'n/a'} points / {s['completion'] or 'n/a'} / "
+                   f"look {(s['look_digest'] or 'n/a')[:10]}")
         yield (f"  {side['sample_count']} samples in {side['elapsed_s']:.2f} s "
                f"({side['coverage_pct']:.1f}% coverage)")
     yield f"\n{'Sampled metric':30} {'Baseline':>12} {'Candidate':>12} {'Change':>12}"
+    metrics = TIMING_FIELDS + (MONITOR_FIELDS if any(side["report_version"] == runtime.MONITOR_REPORT_VERSION
+                                                     for side in (a, b)) else ())
     for key, label in (("live_sample_pct", "Live samples (%)"),
                        ("stale_sample_pct", "Stale geometry samples (%)"),
-                       *((metric, label) for _, metric, label in TIMING_FIELDS)):
+                       *((metric, label) for _, metric, label in metrics)):
         delta = f"{deltas[key]:+.2f}" if key in deltas else "n/a"
         yield f"{label:30} {cell(a.get(key)):>12} {cell(b.get(key)):>12} {delta:>12}"
-    if not result["reasons"] and any(metric not in deltas for _, metric, _ in TIMING_FIELDS):
+    if not result["reasons"] and any(metric not in deltas for _, metric, _ in metrics):
         yield f"A timing change requires at least {MIN_SAMPLES} measured values per metric in each run."
     for label, side in (("Baseline", a), ("Candidate", b)):
         values = side["recovery_seconds"]
@@ -230,7 +278,7 @@ def _text(result):
     yield "\nComparable samples." if not result["reasons"] else "\nReview needed; changes suppressed:"
     yield from (f"- {reason}" for reason in result["reasons"])
     yield "Change is candidate minus baseline (percentage points for sample fractions)."
-    yield from LIMITATIONS
+    yield from result["limitations"]
 
 
 def main(argv=None):
@@ -238,6 +286,8 @@ def main(argv=None):
     parser.add_argument("--baseline", required=True, type=Path)
     parser.add_argument("--candidate", required=True, type=Path)
     parser.add_argument("--allow-provider-change", action="store_true")
+    parser.add_argument("--require-monitor", action="store_true",
+                        help="Require two v3 reports with matching monitored workloads.")
     parser.add_argument("--expected-profile", choices=runtime.PROFILES,
                         help="Require both exports to have the recorded GPU profile.")
     parser.add_argument("--json", action="store_true", help="Print a metadata-only JSON summary to stdout.")
@@ -247,7 +297,7 @@ def main(argv=None):
         if args.baseline.samefile(args.candidate):
             raise ReportError("Choose two distinct rehearsal files.")
         result = compare(baseline, candidate, allow_provider_change=args.allow_provider_change,
-                         expected_profile=args.expected_profile)
+                         expected_profile=args.expected_profile, require_monitor=args.require_monitor)
     except (ReportError, OSError) as error:
         message = str(error) if isinstance(error, ReportError) else "Could not access both local reports."
         print(f"[FlexShow rehearsal comparison] {message}", file=sys.stderr)

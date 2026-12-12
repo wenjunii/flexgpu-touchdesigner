@@ -176,6 +176,14 @@ class CliTests(unittest.TestCase):
         self.args[-1] = str(self.a)
         self.assertIn("distinct rehearsal files", self.invoke()[2])
 
+    def test_require_monitor_refuses_legacy_reports_even_for_provider_ab(self):
+        code, out, err = self.invoke("--allow-provider-change", "--require-monitor", "--json")
+        self.assertEqual(code, 1, err)
+        summary = json.loads(out)
+        self.assertTrue(summary["require_monitor"])
+        self.assertIn("two v3", " ".join(summary["reasons"]))
+        self.assertEqual(summary["deltas"], {})
+
     @unittest.skipUnless(sys.platform == "win32" and POWERSHELL, "Windows PowerShell wrapper")
     def test_powershell_wrapper_handles_local_filenames_and_return_codes(self):
         import os
@@ -191,10 +199,12 @@ class CliTests(unittest.TestCase):
         result = subprocess.run(cmd + ["-AllowProviderChange"], **settings)
         self.assertEqual(result.returncode, 0, result.stderr)
         self.assertEqual(json.loads(result.stdout)["comparison"], "provider_ab")
-        result = subprocess.run(cmd + ["-AllowProviderChange", "-ExpectedProfile", "5090"], **settings)
+        result = subprocess.run(cmd + ["-AllowProviderChange", "-ExpectedProfile", "5090", "-RequireMonitor"], **settings)
         self.assertEqual(result.returncode, 1, result.stderr)
         guarded = json.loads(result.stdout)
         self.assertEqual(guarded["expected_profile"], "5090")
+        self.assertTrue(guarded["require_monitor"])
+        self.assertIn("expected 5090", " ".join(guarded["reasons"]))
         self.assertEqual(guarded["deltas"], {})
 
 

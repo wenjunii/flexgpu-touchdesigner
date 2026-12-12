@@ -548,6 +548,22 @@ defaults are neutral, and the grade is weighted by actual point coverage so
 disocclusion fog/background remains unchanged. Installing the tab therefore
 does not intentionally change an accepted visual.
 
+### Monitor the 3080 installation
+
+On a separate 3080 staging copy with Readiness and Rehearsal, follow the
+[Show Monitor preflight](../docs/SHOW_READINESS.md#3080-show-monitor).
+The optional installer adds **Open Monitor** and **Close Monitor** to the
+main `SHOW_CONTROL`. It does not start a generator, update a running bridge,
+or change wall routing. A Git update alone does not install embedded DATs.
+
+The floating viewer shows the raw generator, synchronized reference, and
+selected point-cloud feeds **before** Show Ops. Check the Program label
+separately. The recorder samples even when the viewer is closed; keep its
+open/closed state consistent across tests. Compare the local exports with
+`-ExpectedProfile 3080ti_16gb -RequireMonitor` to require matching v3 settings.
+Older embedded bridges need the [separate timing upgrade](../docs/SHOW_READINESS.md#optional-round-trip-timing-for-older-embedded-bridges)
+only if you want the round-trip measurement.
+
 ### Rehearse VR without a headset
 
 `runtime_pipeline.install_vr_foundation(op('/project1/flexgpu'))` is a bounded
