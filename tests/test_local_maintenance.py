@@ -49,6 +49,8 @@ class MaintenanceContractTests(unittest.TestCase):
         self.assertIn("'tests.test_show_ops'", source)
         self.assertIn('Write-FlexGpuLocalReport', source)
         self.assertIn('-Config $Config -Json', source)
+        self.assertIn("'live_5090_handoff'", source)
+        self.assertIn("'worker_environment_acceptance'", source)
 
     def test_candidate_does_not_activate_or_install(self):
         source = (ROOT / 'scripts/Test-WorkerCandidate.ps1').read_text()

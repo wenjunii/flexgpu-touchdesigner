@@ -24,9 +24,9 @@ remain separate machine-local gates. It uses temporary and ignored outputs but
 never changes Git state or tracked project files.
 Quick runs maintenance, Show Readiness, Show Ops, Rehearsal, Show Monitor and
 Show Looks contracts, including offline comparison, bridge result expiry
-and synthetic look rollback,
-without the full unit suite, benchmark, or initializer smoke. The combined
-four-panel 5090 handoff keeps worker changes deferred and is simulated;
+and synthetic look rollback, without the full unit suite, benchmark, or
+initializer smoke. The five-panel 5090 preview and v3 comparison tests
+are simulated; worker and timing upgrades stay deferred.
 Quick is not release or hardware acceptance.
 Both modes retain publication checks unless the caller
 explicitly delegates them to CI with SkipPublicSync. Optional Config runs
@@ -640,7 +640,8 @@ try {
     Write-Host "[FlexShow release] PASS ($Mode): all selected source checks completed. Live/GPU/venue acceptance was not performed."
 }
 finally {
-    $notChecked = @('live_touchdesigner', 'gpu_inference', 'physical_sensors', 'headset', 'visual_acceptance', 'thermal_soak')
+    $notChecked = @('live_touchdesigner', 'gpu_inference', 'physical_sensors', 'headset', 'visual_acceptance',
+                    'thermal_soak', 'live_5090_handoff', 'worker_environment_acceptance')
     if ($Mode -eq 'Quick') { $notChecked += @('full_unit_suite', 'synthetic_benchmark', 'initializer_smoke') }
     if (-not $Config) { $notChecked += 'local_runtime_readiness' }
     if ($SkipPublicSync) { $notChecked += 'publication_safety_external_gate_required' }

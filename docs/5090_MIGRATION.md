@@ -7,10 +7,11 @@ with the 3080 `.46` or rerun workstation initialization. The checklist below is
 for original/new-workstation bootstrap; dated checkpoint records are historical.
 
 For an existing 5090 receiving Readiness, Show Ops, Rehearsal, Show Looks,
-offline report comparison, and the reviewed worker pins, use the
+Show Monitor, v3 rehearsal comparisons, and the reviewed worker pins, use the
 [deferred show handoff](SHOW_READINESS.md#prepare-a-later-5090-update) instead
-of rebuilding the workstation. It keeps the accepted TOE, launcher, and
-worker environments available while new candidates are tested separately.
+of rebuilding the workstation. Start with the read-only five-panel preview
+on the 5090's own stage. Keep the accepted TOE, launcher, and worker
+environments available. Timing and worker changes are separate decisions.
 
 This checklist moves an accepted FlexGPU working project to an RTX 5090 PC
 without publishing private components, credentials, model weights, captures,

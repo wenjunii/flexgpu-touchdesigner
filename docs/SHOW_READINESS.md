@@ -64,75 +64,109 @@ while troubleshooting.
 
 ## Prepare a later 5090 update
 
-The five updates, in `main` merge order, are:
+**Preparation only.** No change to the 5090 is required now. The last six
+merged changes are cumulative; use one reviewed source revision, not six
+separate installations:
 
-1. **#42 (`725cc4b`):** Reviewed geometry worker dependency pins.
-2. **#44 (`627035a`):** Guarded 5090 staging for Readiness, Show Ops, and Rehearsal.
-3. **#45 (`9ad102a`):** Offline comparison of v2 rehearsal reports.
-4. **#46 (`d8d04ba`):** Matched 5090 worker rehearsals and the expected-profile guard.
-5. **#47 (`a06728e`):** Save, preview, apply, and undo named Show Looks.
+1. **#44 (`627035a`):** Stage Readiness, Show Ops, and Rehearsal together.
+2. **#45 (`9ad102a`):** Compare rehearsal reports offline.
+3. **#46 (`d8d04ba`):** Match 5090 worker rehearsals and verify the recorded profile.
+4. **#47 (`a06728e`):** Save, preview, apply, and undo named Show Looks.
+5. **#48 (`80dc053`):** Isolate 5090 looks and preview the first four panels.
+6. **#49 (`57edf27`):** Add Show Monitor and compare v3 workload measurements.
 
-The earlier Rehearsal controls from #43 are included through #44; there is
-no separate 3080 install step. This handoff adds explicit 5090 staging for
-Show Looks. Run `.\scripts\Test-FlexShowRelease.ps1 -Mode Quick` during source
-preparation. It exercises the four-panel preflight, look isolation, and report
-comparison with synthetic tests. It does not use a physical 5090, a live
-worker, or a TOE. Do not apply anything on the 5090 until authorized.
+This also retains the previous handoff's #42 worker pins and #43 recorder.
+The worker pins are a **separate, deferred** review. Do not copy a 3080
+project or environment. Run `.\scripts\Test-FlexShowRelease.ps1 -Mode Quick`
+to simulate the preview, profile isolation and v3 comparison. This does not
+test a physical GPU or a live TOE.
+
+**For the 5090 agent, only when authorized:** verify a clean checkout, the
+accepted local rollback, and the separate stage described below. If the
+stage does not exist, get approval for a new staging Save As first. Run the
+five-panel preview and report each action, any refusal, and the deferred
+worker and timing status. Stop for review before installing, saving changes,
+updating packages, starting a worker, or changing any output or launcher.
 
 ### Stage the controls with the existing workers
 
-When authorized, use the 5090's own checkout and sync reviewed source that
-includes all five updates through #47 **and** `show_looks.preview_5090_handoff`.
-PR #47 on its own only installs Show Looks on a 3080. Fast-forward only a
-clean compatible branch; stop for review if local work or divergence is
-present. After syncing, `git merge-base --is-ancestor
-a06728ed86a5efbd88b93f7c824ea0a0a5a7c404 HEAD` must exit `0`. Preserve the
-accepted 5090 TOE, launcher, local profile, worker Python paths, installed
-environments, and venue settings. Do not copy 3080 TOEs, configs, private
-inputs, reports, or look files.
+When authorized, use the 5090's own checkout. Fast-forward only a clean,
+compatible branch; stop for review on divergence or local work. **#49 by
+itself supports only the 3080 monitor.** Verify that the reviewed revision
+also contains this handoff. Both commands must exit `0`:
+
+```powershell
+git merge-base --is-ancestor 57edf27bc47bc4198645f7da5c4b58d02638adc0 HEAD
+git grep -Fq 'def preview_5090_handoff(' HEAD -- touchdesigner/show_monitor.py
+```
+
+Preserve the accepted 5090 TOE, launcher, local profile, worker Python
+paths, installed environments, and venue settings. Do not copy 3080 TOEs,
+configs, private inputs, reports, or look files.
 
 On the 5090, use native **Save As** to make a separate, same-folder staging
-TOE with `5090` in its name. Leave audio muted and generation stopped. Use the
-Textport import snippet above, then substitute the exact staging basename and
-the actual accepted 5090 rollback file:
+TOE with `5090` in its name. Leave audio muted, generation and workers stopped,
+and existing output mappings alone. Finish/export pending rehearsals first.
+Use a fresh TouchDesigner session and the Textport import snippet above.
+Substitute the exact staging basename and actual accepted 5090 rollback:
 
 ```python
 import show_ops as ops
 import show_rehearsal as rehearsal
 import show_looks as looks
+import show_monitor as mon
 options = dict(expected_profile='5090',
                working_name='FlexShow-show-stage-local-5090.toe',
                backup_path=Path(project.folder) / 'FlexShow-accepted-local-5090.toe')
-print(looks.preview_5090_handoff(root, **options))
+print(mon.preview_5090_handoff(root, **options))
 ```
 
 Use the actual versioned staging basename shown by TouchDesigner, not its
 unnumbered companion. The preview checks the exact stage, same-folder 5090
 rollback, main Show Control and both geometry bridge profiles, existing
 generator host, local installation role, original wall TOPs, and ownership
-of all four sets of controls, including the active look context.
-`add_rehearsal_after_readiness` means the
-observer has to be installed first. `worker_candidates.status=deferred`
-means no environment was installed, audited, or activated. A rejection stops
-the rollout before installation. The preview does not create operators,
-start workers, create a look file, save, or verify a physical GPU, license,
-or wall feed. The earlier two- and three-panel previews remain available.
+of all five sets of controls, including the active look context. It checks
+the public generator preview, synchronized source and XYZ paths without
+opening a viewer or reading pixels. A rejection stops the rollout.
+
+- `add_rehearsal_after_readiness` or `add_show_monitor_after_readiness`:
+  add Readiness first. `refresh_readiness` on the monitor indicates an
+  older recognized recorder. Unrecognized or externally linked code blocks
+  the upgrade; do not overwrite it.
+- `review_existing`: inspect the managed controls; do not reinstall. Earlier
+  previews remain available, but do not check all five panels.
+- `worker_candidates.status=deferred` and `timing_upgrade=deferred`: nothing
+  was installed, audited, launched or activated. This is not a hardware,
+  license or visual check.
 
 Only after review and explicit approval, use `rd.install(root, **options)`
 for missing Readiness and `ops.install(root, **options)` for missing Show Ops.
 Then run `rehearsal.preview_install(root, **options)` and, if requested and
 missing, `rehearsal.install(root, **options)`. For missing Show Looks, use
-`looks.install(root, **options)` after its preview passes. Use the **same**
-options for all four; the Show Looks callback is explicitly bound to 5090.
-Verify existing managed controls instead of reinstalling them blindly. Do not
-save a partial install if any guard or build fails.
+`looks.install(root, **options)` after its preview passes. Last, preview a
+missing monitor with `mon.preview_install(root, **options)`. Only for
+`add_show_monitor`, use `mon.install(root, **options)`. Use the **same**
+explicit 5090 options throughout. The window starts closed and the monitor
+does not change either geometry bridge. Do not save a partial install if
+any guard or build fails.
 
 Save a new 5090 candidate and cold-reopen it before changing worker packages.
 Check recursive errors, the seven Readiness fields, all three Show Ops takes,
 and the configured single and triple-wall TOP sizes. With the timeline running
-but generation and audio off, use Start, Mark, and Finish & Export. Confirm a
-local `rehearsal-5090-*.json` is created and that an idle run is not labeled
-live. Keep the current launcher, Perform Mode, and projector mappings intact.
+but generation and audio off, use Start, Mark, wait for several samples, then
+Finish & Export. Confirm the local `rehearsal-5090-*.json` has version
+`flexgpu-show-rehearsal/v3` with 5090 samples and that an idle run is not
+labeled live. Keep the launcher, Perform Mode, and projector mappings intact.
+
+Check **Open Monitor** and **Close Monitor** on the new stage. With a live
+source, verify the raw and synchronized previews and all seven render TOPs
+(single, panoramic L/C/R, artistic L/C/R) at the intended 1920×1080 per
+wall. Verify Standby stays on the program TOPs while the monitor shows the
+upstream renders. Compare FPS with the viewer open and closed. If round
+trip reads `n/a` with fresh results, the
+[optional timing upgrade](#optional-round-trip-timing-for-older-embedded-bridges)
+is a separate decision. Use the **5090** `options` for that procedure,
+never the laptop examples. Do it before both trials or after both.
 
 With the same staging TOE and existing workers, [try a fresh local
 look](#save-and-recall-show-looks) on the 5090. Save it, change one creative
@@ -181,28 +215,32 @@ as they were.
 
 1. After checking the panels on the staged 5090 TOE, record a baseline using
    the **accepted** worker and its existing Python path. Use a repeatable
-   workload and one provider at a time. Export the local v2 rehearsal report.
+   workload and one provider at a time. Export the local v3 rehearsal report.
    An idle Start/Mark/Export check verifies the buttons only; it is not a
    usable live baseline.
 2. In the **same staging TOE**, stop the accepted worker and start only the
    candidate for that provider with its explicit `-WorkerPython` path. Keep
    the generator source, input size, wall layout and dimensions, duration,
-   and rehearsal actions the same. Use the same 5090-local saved look for
-   both runs and verify the controls; the comparator does not check look
-   settings. If rehearsing recovery, use supervised Standby and matching
+   monitor open/closed state and rehearsal actions the same. Use the same
+   5090-local look. The comparator checks evaluated controls, not the preset
+   name, viewer state, private settings, or worker executable. Verify the
+   worker path yourself. If rehearsing recovery, use Standby and matching
    restart marks. Export a second local report. Repeat separately for the
    other provider.
 3. Compare the two reports. Substitute the actual filenames shown at export
    for the examples below. Use `-ExpectedProfile 5090` so even two matching
    exports from the wrong profile suppress deltas. This checks recorded
-   labels only. Omit `-AllowProviderChange`: a worker environment comparison
-   must use the same provider on both sides.
+   labels only. Add `-RequireMonitor` to reject older reports and require
+   matching v3 workloads. Set `-ExpectedProvider moge2` or
+   `-ExpectedProvider depth_anything` for the provider under test. This
+   catches even two matching reports accidentally selected from the other
+   provider. Do not combine this with `-AllowProviderChange`.
 
    ```powershell
    .\scripts\Compare-FlexShowRehearsals.ps1 `
      -Baseline .\runtime\validation\rehearsals\moge2-5090-accepted.json `
      -Candidate .\runtime\validation\rehearsals\moge2-5090-candidate.json `
-     -ExpectedProfile 5090
+     -ExpectedProfile 5090 -ExpectedProvider moge2 -RequireMonitor
    ```
 
 `Review needed` is a reason to fix the rehearsal setup or collect better
@@ -233,7 +271,7 @@ enables it there. It does not change Show Ops, wall feeds, timing, audio, or wor
    the current session. Export before closing the project; the TOE does not
    store the run. No prompts, media, free-form notes, or local paths are logged.
 
-The v2 report includes elapsed times, readiness counts, wall settings,
+Both v2 and v3 reports include elapsed times, readiness counts, wall settings,
 sampled frame interval and geometry age p95, and the time from each **Worker
 restarted** mark to the first observed healthy geometry and wall feeds under
 the same sampled settings. No estimate is given when those settings were not
@@ -317,7 +355,8 @@ reports out of Git.
 Use a **separate 3080 staging copy** with the existing Readiness observer
 and Rehearsal controls. The optional monitor starts closed. It never opens a
 generator, launches workers, takes Standby/Live, saves a TOE, or changes a
-projector mapping. The 5090 handoff above does not install it.
+projector mapping. For the workstation, use the [explicit 5090
+handoff](#prepare-a-later-5090-update) instead of these 3080 options.
 
 1. Use the [staging procedure](#install-in-a-separate-machine-local-working-copy)
    with the reviewed source checkout. Close or export any pending rehearsal.
@@ -366,8 +405,10 @@ metrics read `n/a`; a stale result is not a current latency measurement.
 
 Skip this if timing already works or the bridges must stay running. A
 monitor install **does not** rewrite the two geometry bridges. On the
-separate 3080 stage, stop both workers, disable both bridges, wait for both
-results to become invalid and finish/export any rehearsal. Preview first:
+separate machine-local stage, stop both workers, disable both bridges, wait
+for both results to become invalid and finish/export any rehearsal. Use
+`opts` from the 3080 example or set `opts = options` from the 5090 handoff
+after verifying the actual current staging name and rollback. Preview first:
 
 ```python
 print(mon.upgrade_timing(root, **opts))
@@ -394,8 +435,11 @@ wall size, and rehearsal actions the same.
   -AllowProviderChange
 ```
 
-For two runs with the same provider, omit `-AllowProviderChange`. The tool
-reports sample coverage, fractions of observed live and stale samples, sampled
+For two runs with the same provider, omit `-AllowProviderChange`. To require
+a specific provider on **both** sides, use `-ExpectedProvider moge2` or
+`-ExpectedProvider depth_anything` (Python: `--expected-provider`). This
+checks the recorded provider even when filenames suggest something else.
+The tool reports coverage, fractions of observed live and stale samples, sampled
 frame interval and geometry age p95, and each marked restart's time to an
 observed live sample. Change is candidate minus baseline. An unobserved
 recovery stays unknown. It shows a recovery delta only for one measured restart
@@ -408,7 +452,7 @@ directly from the repository root with Python. Use the actual report paths:
 python -B tools/compare_rehearsals.py --baseline runtime/validation/rehearsals/baseline.json --candidate runtime/validation/rehearsals/candidate.json --expected-profile 3080ti_16gb --require-monitor
 ```
 
-With the 3080 monitor installed, **v3** also reports sampled mean TD FPS,
+With the local monitor installed, **v3** also reports sampled mean TD FPS,
 peak sampled GPU memory and p95 geometry round trip. It verifies stable
 generator and reconstructed XYZ sizes, geometry resolution, preserve-aspect
 setting, capture rate, point budget, completion and an evaluated look
