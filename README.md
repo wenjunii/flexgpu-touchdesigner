@@ -400,8 +400,9 @@ or recovery acceptance test. Only the source and runbook are shared.
 
 For a later 5090 sync, use the [guarded handoff](docs/SHOW_READINESS.md#prepare-a-later-5090-update)
 on the workstation's own staging TOE. `show_rehearsal.preview_5090_handoff`
-checks Readiness, Show Ops, and Rehearsal together without installing them.
-Rehearse those controls with the current workers before testing the updated
+checks Readiness, Show Ops, and Rehearsal without installing them.
+`show_looks.preview_5090_handoff` also checks the new Show Looks stage.
+Rehearse the four panels with the current workers before testing the updated
 worker pins in separate 5090 candidate environments. Compare each accepted
 worker with its candidate using v2 reports from the same 5090 staging TOE and
 `Compare-FlexShowRehearsals.ps1 -ExpectedProfile 5090`. The 3080 assets and the
@@ -438,7 +439,8 @@ Optional [Show Looks](docs/SHOW_READINESS.md#save-and-recall-show-looks) saves a
 named local snapshot of camera framing, point size/scale, fog, and grading on a
 separate 3080 staging TOE. Preview the differences before applying them and use
 Undo Last Apply to restore the previous values. Looks match the active show
-context and never change how the project launches. There is no 5090 install.
+context and never change how the project launches. The 3080 remains the
+default; the 5090 requires its own explicit staging preview and local looks.
 
 Alternatively, presets are ready to run in place. To make an untracked local
 copy, keep it in the same directory so its relative project paths remain

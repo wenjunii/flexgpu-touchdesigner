@@ -9,6 +9,7 @@ import stat
 
 
 PROFILE = "3080ti_16gb"
+MACHINE_TAGS = {PROFILE: "3080", "5090": "5090"}
 PIPE = "/project1/flexgpu/WORKING_PIPELINE"
 SHOW = PIPE + "/SHOW_CONTROL"
 VERSION = "flexgpu-show-look/v1"
@@ -23,6 +24,7 @@ COMMON = {
     "Hueshiftdegrees": (-180.0, 180.0), "Temperature": (-1.0, 1.0), "Tint": (-1.0, 1.0),
 }
 PROVIDER_SCALE = {"moge2": "Moge2scale", "depth_anything": "Depthanythingscale"}
+GEOMETRY_BRIDGES = ("MOGE2_BRIDGE", "DEPTH_ANYTHING_GEOMETRY_BRIDGE")
 WALL = {side + control: bounds for side in ("Left", "Center", "Right") for control, bounds in (
     ("wallscale", (0.25, 4.0)), ("wallpanhorizontaldegrees", (-89.0, 89.0)),
     ("wallpanverticaldegrees", (-89.0, 89.0)),
@@ -41,23 +43,33 @@ class LookError(ValueError):
     pass
 
 
+def _machine_tag(expected_profile):
+    if expected_profile not in MACHINE_TAGS:
+        raise LookError("Choose the 3080 default or explicit 5090 staging profile.")
+    return MACHINE_TAGS[expected_profile]
+
+
 def _value(node, name):
     par = getattr(getattr(node, "par", None), name, None)
     return par.eval() if par is not None else None
 
 
-def context(pipe, show):
+def context(pipe, show, *, expected_profile=PROFILE):
     """Observe the actual managed routes as well as the corresponding controls."""
+    _machine_tag(expected_profile)
     if pipe is None or show is None or pipe.path != PIPE or show.path != SHOW:
         raise LookError("Verified FlexGPU Show Control required.")
     if (_value(pipe.op("ROLE_BRIDGE"), "Mode") != "local"
             or _value(show, "Experience") not in ("installation", "combined")
-            or _value(show, "Qualityprofile") != PROFILE):
-        raise LookError("Show Looks requires the local 3080 installation profile.")
+            or _value(show, "Qualityprofile") != expected_profile):
+        raise LookError(f"Show Looks requires the local {expected_profile} installation profile.")
     provider = _value(show, "Geometryprovider")
     adapter = pipe.op("SOURCES/STREAMDIFFUSION_ADAPTER")
     if provider not in PROVIDER_SCALE or _value(adapter, "Geometrysource") != provider:
         raise LookError("Wait for the selected geometry provider to match the active route.")
+    if expected_profile == "5090" and any(_value(adapter.op(name), "Profile") != expected_profile
+                                          for name in GEOMETRY_BRIDGES):
+        raise LookError("Both geometry bridges must match the 5090 staging profile.")
     layout = _value(show, "Displaymode")
     if layout not in LAYOUT or _value(pipe, "Displaymode") != layout:
         raise LookError("Wait for the selected wall layout to match the active layout.")
@@ -67,7 +79,8 @@ def context(pipe, show):
     width, height = (_value(show, name) for name in ("Wallwidth", "Wallheight"))
     if type(width) is not int or type(height) is not int or not (320 <= width <= 3840 and 180 <= height <= 2160):
         raise LookError("Check the configured wall dimensions first.")
-    return dict(profile=PROFILE, provider=provider, layout=layout, completion=completion, wall_size=[width, height])
+    return dict(profile=expected_profile, provider=provider, layout=layout, completion=completion,
+                wall_size=[width, height])
 
 
 def _spec(scope):
@@ -122,26 +135,28 @@ def _no_link(path, *, directory):
         raise LookError("Use only regular local look files and folders without links or junctions.")
 
 
-def _project_repo(repo, folder, project_name):
+def _project_repo(repo, folder, project_name, *, expected_profile=PROFILE):
+    tag = _machine_tag(expected_profile)
     repo = Path(repo)
     if (not repo.is_absolute() or str(repo).startswith(("\\\\", "//"))
             or repo.resolve(strict=True) != repo or Path(folder).resolve(strict=True) != repo / "projects"):
-        raise LookError("Open this checkout's local 3080 project.")
+        raise LookError(f"Open this checkout's local {tag} project.")
     if not isinstance(project_name, str) or any(x in project_name for x in "/\\") or not project_name.lower().endswith(".toe"):
-        raise LookError("Open a named, local 3080 TOE first.")
+        raise LookError(f"Open a named, local {tag} TOE first.")
     tags = {"3080" if p == "3080ti" else p for p in re.split(r"[-_.]", project_name.lower())
             if p in ("3080", "3080ti", "4090", "5090")}
     project_file = repo / "projects" / project_name
-    if tags != {"3080"} or not project_file.is_file():
-        raise LookError("Open a named, local 3080 TOE first.")
+    if tags != {tag} or not project_file.is_file():
+        raise LookError(f"Open a named, local {tag} TOE first.")
     _no_link(repo / "projects", directory=True)
     _no_link(project_file, directory=False)
     return repo
 
 
-def _look_file(repo, name):
+def _look_file(repo, name, profile):
+    _machine_tag(profile)
     folder = repo
-    for part in DIRECTORY.parts:
+    for part in DIRECTORY.with_name(profile).parts:
         folder = folder / part
         _no_link(folder, directory=True)
     path = folder / (name + ".json")
@@ -150,9 +165,9 @@ def _look_file(repo, name):
 
 
 def _save(repo, name, scope, values):
-    path = _look_file(repo, name)
+    path = _look_file(repo, name, scope["profile"])
     path.parent.mkdir(parents=True, exist_ok=True)
-    path = _look_file(repo, name)
+    path = _look_file(repo, name, scope["profile"])
     payload = json.dumps(dict(version=VERSION, name=name, context=scope, values=values), indent=2, allow_nan=False)
     try:
         with path.open("x", encoding="utf-8") as handle:
@@ -170,7 +185,7 @@ def _unique(pairs):
 
 def _load(repo, name, scope, spec):
     try:
-        with _look_file(repo, name).open("rb") as handle:
+        with _look_file(repo, name, scope["profile"]).open("rb") as handle:
             data = handle.read(MAX_BYTES + 1)
     except FileNotFoundError:
         raise LookError("No saved look by that name in this checkout.") from None
@@ -232,10 +247,10 @@ class LookSession:
         self.status = IDLE
         self.details = ()
 
-    def _action(self, action, pipe, show, repo, folder, project_name, mode):
+    def _action(self, action, pipe, show, repo, folder, project_name, mode, expected_profile):
         plan, self.pending = self.pending, None
-        repo = _project_repo(repo, folder, project_name)
-        scope = context(pipe, show)
+        repo = _project_repo(repo, folder, project_name, expected_profile=expected_profile)
+        scope = context(pipe, show, expected_profile=expected_profile)
         spec = _spec(scope)
         identity = (repo, project_name, scope)
         if action == "Lookundo":
@@ -263,7 +278,8 @@ class LookSession:
                 return "unchanged", f"{name} already matches the saved values.", ()
             self.pending = (identity, name, before, after)
             width, height = scope["wall_size"]
-            heading = f"{PROFILE} / {scope['provider']} / {scope['layout']} / {width}x{height} / {scope['completion']}"
+            heading = (f"{scope['profile']} / {scope['provider']} / {scope['layout']} / "
+                       f"{width}x{height} / {scope['completion']}")
             return "preview", f"Preview {name}: {len(changed)} changes. Apply Look to confirm.", (
                 heading, *(f"{key}: {before[key]} -> {after[key]}" for key in changed))
         if plan != (identity, name, before, after):
@@ -272,11 +288,12 @@ class LookSession:
         self.undo = (identity, name, {key: before[key] for key in changed}, {key: actual[key] for key in changed})
         return "applied", f"Applied {name} ({len(changed)} changes). Undo Last Apply is available.", ()
 
-    def pulse(self, action, pipe, show, repo, folder, project_name, constant_mode):
+    def pulse(self, action, pipe, show, repo, folder, project_name, constant_mode, *, expected_profile=PROFILE):
         if action not in PULSES:
             return None
         try:
-            result, self.status, self.details = self._action(action, pipe, show, repo, folder, project_name, constant_mode)
+            result, self.status, self.details = self._action(action, pipe, show, repo, folder, project_name,
+                                                            constant_mode, expected_profile)
         except LookError as error:
             result, self.status, self.details = "refused", str(error), ()
         except (OSError, TypeError, ValueError, RuntimeError, AttributeError):
@@ -287,8 +304,9 @@ class LookSession:
 _session = LookSession()
 
 
-def pulse(action, pipe, show, repo, folder, project_name, constant_mode):
-    return _session.pulse(action, pipe, show, repo, folder, project_name, constant_mode)
+def pulse(action, pipe, show, repo, folder, project_name, constant_mode, *, expected_profile=PROFILE):
+    return _session.pulse(action, pipe, show, repo, folder, project_name, constant_mode,
+                          expected_profile=expected_profile)
 
 
 def readout(_display_change):
