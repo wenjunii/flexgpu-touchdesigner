@@ -1,4 +1,4 @@
-"""Opt-in Show Looks installer for a verified, separate local 3080 TOE."""
+"""Opt-in Show Looks installer for a verified machine-local staging TOE."""
 from __future__ import annotations
 
 from pathlib import Path
@@ -6,9 +6,11 @@ from pathlib import Path
 try:
     import show_looks_runtime as runtime
     import show_readiness as readiness
+    import show_rehearsal as rehearsal
 except ImportError:
     from touchdesigner import show_looks_runtime as runtime
     from touchdesigner import show_readiness as readiness
+    from touchdesigner import show_rehearsal as rehearsal
 
 
 rp = readiness.rp
@@ -28,24 +30,25 @@ def _checkout():
     return Path(__file__).resolve().parents[1]
 
 
-def _callback(repo, module, diff):
+def _callback(repo, module, diff, expected_profile):
     return f'''def onPulse(par):
     if par.name not in {runtime.PULSES!r}:
         return
     looks = op({module!r}).module
     looks.pulse(par.name, op({runtime.PIPE!r}), par.owner, {str(repo)!r},
-                project.folder, project.name, ParMode.CONSTANT)
+                project.folder, project.name, ParMode.CONSTANT, expected_profile={expected_profile!r})
     op({diff!r}).text = looks.preview_text()
 '''
 
 
-def _prepare(root, backup_path, working_name):
+def _prepare(root, backup_path, working_name, expected_profile):
+    runtime._machine_tag(expected_profile)
     if not isinstance(working_name, str) or not working_name.strip():
-        raise ValueError("Provide the exact 3080 staging TOE basename")
-    pipe, show = readiness._target(root, runtime.PROFILE, backup_path, working_name=working_name)
+        raise ValueError("Provide the exact machine-local staging TOE basename")
+    pipe, show = readiness._target(root, expected_profile, backup_path, working_name=working_name)
     project = rp._symbol("project")
-    checkout = runtime._project_repo(_checkout(), project.folder, project.name)
-    scope = runtime.context(pipe, show)
+    checkout = runtime._project_repo(_checkout(), project.folder, project.name, expected_profile=expected_profile)
+    scope = runtime.context(pipe, show, expected_profile=expected_profile)
 
     existing = pipe.op(NODE)
     owned = existing is not None and existing.fetch("managed_owner", None) == OWNER
@@ -56,18 +59,27 @@ def _prepare(root, backup_path, working_name):
         raise RuntimeError("Show Looks operator or parameter names are user owned")
     bank_path = pipe.path + "/" + NODE
     source = Path(runtime.__file__).read_text(encoding="utf-8")
-    callback = _callback(checkout, bank_path + "/" + RUNTIME, bank_path + "/" + DIFF)
+    callback = _callback(checkout, bank_path + "/" + RUNTIME, bank_path + "/" + DIFF, expected_profile)
     compile(source, RUNTIME, "exec")
     compile(callback, CALLBACK, "exec")
     return pipe, show, scope, existing, bank_path, source, callback
 
 
-def preview_install(root, *, backup_path, working_name):
+def preview_install(root, *, backup_path, working_name, expected_profile=runtime.PROFILE):
     """Check target, rollback, scope, and ownership without changing the TOE."""
-    _, _, scope, existing, path, _, _ = _prepare(root, backup_path, working_name)
+    _, _, scope, existing, path, _, _ = _prepare(root, backup_path, working_name, expected_profile)
     return dict(status="preview", action="review_existing" if existing is not None else "add_show_looks",
                 context=scope, page=PAGE, preview_dat=path + "/" + DIFF, applied=False, saved=False,
-                models_started=False, routes_changed=False)
+                models_started=False, routes_changed=False, look_files_changed=False)
+
+
+def preview_5090_handoff(root, *, backup_path, working_name, expected_profile):
+    """Plan all four pages on the same local stage. Never install or start anything."""
+    if expected_profile != "5090":
+        raise ValueError("The handoff requires the explicit 5090 profile")
+    options = dict(backup_path=backup_path, working_name=working_name, expected_profile=expected_profile)
+    plan = rehearsal.preview_5090_handoff(root, **options)
+    return dict(plan, show_looks=preview_install(root, **options), look_files_changed=False)
 
 
 def _require(ok, action):
@@ -75,9 +87,9 @@ def _require(ok, action):
         raise RuntimeError(f"Show Looks setup incomplete ({action}); do not save a partial install")
 
 
-def install(root, *, backup_path, working_name):
+def install(root, *, backup_path, working_name, expected_profile=runtime.PROFILE):
     """Add only the managed look bank and page; do not apply a look or save."""
-    pipe, show, scope, existing, _, source, callback = _prepare(root, backup_path, working_name)
+    pipe, show, scope, existing, _, source, callback = _prepare(root, backup_path, working_name, expected_profile)
     if existing is not None:
         raise RuntimeError("Show Looks is already present; review it without reinstalling over the current session")
     report = rp.BuildReport()

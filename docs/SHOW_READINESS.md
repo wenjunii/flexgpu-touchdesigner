@@ -64,30 +64,32 @@ while troubleshooting.
 
 ## Prepare a later 5090 update
 
-The four updates, in `main` merge order, are:
+The five updates, in `main` merge order, are:
 
-1. **#43 (`d463dd3`):** Rehearsal Start, Mark Event, and Finish & Export.
-2. **#42 (`725cc4b`):** Reviewed geometry worker dependency pins.
-3. **#44 (`627035a`):** Guarded 5090 staging for Readiness, Show Ops, and Rehearsal.
-4. **#45 (`9ad102a`):** Offline comparison of v2 rehearsal reports.
+1. **#42 (`725cc4b`):** Reviewed geometry worker dependency pins.
+2. **#44 (`627035a`):** Guarded 5090 staging for Readiness, Show Ops, and Rehearsal.
+3. **#45 (`9ad102a`):** Offline comparison of v2 rehearsal reports.
+4. **#46 (`d8d04ba`):** Matched 5090 worker rehearsals and the expected-profile guard.
+5. **#47 (`a06728e`):** Save, preview, apply, and undo named Show Looks.
 
-Use the combined 5090 preflight from #44 for all three tabs, including the
-Rehearsal controls from #43. Do not run the original 3080-only installer or
-transfer its TOE. Run `.\scripts\Test-FlexShowRelease.ps1 -Mode Quick` during preparation.
-It exercises the staged preview and comparisons with synthetic reports, not
-a physical 5090, a live worker, or a TOE. Do not apply anything on the 5090
-until the rollout is authorized.
+The earlier Rehearsal controls from #43 are included through #44; there is
+no separate 3080 install step. This handoff adds explicit 5090 staging for
+Show Looks. Run `.\scripts\Test-FlexShowRelease.ps1 -Mode Quick` during source
+preparation. It exercises the four-panel preflight, look isolation, and report
+comparison with synthetic tests. It does not use a physical 5090, a live
+worker, or a TOE. Do not apply anything on the 5090 until authorized.
 
 ### Stage the controls with the existing workers
 
 When authorized, use the 5090's own checkout and sync reviewed source that
-includes all four updates through #45 and the `-ExpectedProfile` option
-below. Fast-forward only a clean compatible branch; stop for review if local
-work or divergence is present. After syncing, `git merge-base --is-ancestor
-9ad102a789935e0cdde44e1b03e514e90285202a HEAD` must exit `0`. Verify the new
-option is available before comparing reports. Preserve the accepted 5090 TOE,
-launcher, local profile, worker Python paths, installed environments, and
-venue settings. Do not copy 3080 TOEs, configs, private inputs, or reports.
+includes all five updates through #47 **and** `show_looks.preview_5090_handoff`.
+PR #47 on its own only installs Show Looks on a 3080. Fast-forward only a
+clean compatible branch; stop for review if local work or divergence is
+present. After syncing, `git merge-base --is-ancestor
+a06728ed86a5efbd88b93f7c824ea0a0a5a7c404 HEAD` must exit `0`. Preserve the
+accepted 5090 TOE, launcher, local profile, worker Python paths, installed
+environments, and venue settings. Do not copy 3080 TOEs, configs, private
+inputs, reports, or look files.
 
 On the 5090, use native **Save As** to make a separate, same-folder staging
 TOE with `5090` in its name. Leave audio muted and generation stopped. Use the
@@ -97,29 +99,33 @@ the actual accepted 5090 rollback file:
 ```python
 import show_ops as ops
 import show_rehearsal as rehearsal
+import show_looks as looks
 options = dict(expected_profile='5090',
                working_name='FlexShow-show-stage-local-5090.toe',
                backup_path=Path(project.folder) / 'FlexShow-accepted-local-5090.toe')
-print(rehearsal.preview_5090_handoff(root, **options))
+print(looks.preview_5090_handoff(root, **options))
 ```
 
 Use the actual versioned staging basename shown by TouchDesigner, not its
 unnumbered companion. The preview checks the exact stage, same-folder 5090
 rollback, main Show Control and both geometry bridge profiles, existing
 generator host, local installation role, original wall TOPs, and ownership
-of all three sets of controls. `add_rehearsal_after_readiness` means the
+of all four sets of controls, including the active look context.
+`add_rehearsal_after_readiness` means the
 observer has to be installed first. `worker_candidates.status=deferred`
 means no environment was installed, audited, or activated. A rejection stops
 the rollout before installation. The preview does not create operators,
-start workers, save, or verify a physical GPU, license, or wall feed. The
-original two-panel `ops.preview_handoff(root, **options)` remains available.
+start workers, create a look file, save, or verify a physical GPU, license,
+or wall feed. The earlier two- and three-panel previews remain available.
 
 Only after review and explicit approval, use `rd.install(root, **options)`
 for missing Readiness and `ops.install(root, **options)` for missing Show Ops.
 Then run `rehearsal.preview_install(root, **options)` and, if requested and
-missing, `rehearsal.install(root, **options)`. Use the **same** options for all
-three. Verify existing managed controls instead of reinstalling them blindly.
-Do not save a partial install if any guard or build fails.
+missing, `rehearsal.install(root, **options)`. For missing Show Looks, use
+`looks.install(root, **options)` after its preview passes. Use the **same**
+options for all four; the Show Looks callback is explicitly bound to 5090.
+Verify existing managed controls instead of reinstalling them blindly. Do not
+save a partial install if any guard or build fails.
 
 Save a new 5090 candidate and cold-reopen it before changing worker packages.
 Check recursive errors, the seven Readiness fields, all three Show Ops takes,
@@ -127,6 +133,13 @@ and the configured single and triple-wall TOP sizes. With the timeline running
 but generation and audio off, use Start, Mark, and Finish & Export. Confirm a
 local `rehearsal-5090-*.json` is created and that an idle run is not labeled
 live. Keep the current launcher, Perform Mode, and projector mappings intact.
+
+With the same staging TOE and existing workers, [try a fresh local
+look](#save-and-recall-show-looks) on the 5090. Save it, change one creative
+control, preview the diff, apply, and undo. Confirm that the file lives in
+`runtime/show-looks/5090/`, and that Apply and Undo do not change routing or
+the worker. Check the actual wall feeds with a fixed live source before
+accepting the candidate. Keep the original TOE and launcher available.
 
 ### Review the worker pins separately
 
@@ -174,9 +187,11 @@ as they were.
 2. In the **same staging TOE**, stop the accepted worker and start only the
    candidate for that provider with its explicit `-WorkerPython` path. Keep
    the generator source, input size, wall layout and dimensions, duration,
-   and rehearsal actions the same. If rehearsing recovery, use supervised
-   Standby and matching restart marks. Export a second local report. Repeat
-   separately for the other provider.
+   and rehearsal actions the same. Use the same 5090-local saved look for
+   both runs and verify the controls; the comparator does not check look
+   settings. If rehearsing recovery, use supervised Standby and matching
+   restart marks. Export a second local report. Repeat separately for the
+   other provider.
 3. Compare the two reports. Substitute the actual filenames shown at export
    for the examples below. Use `-ExpectedProfile 5090` so even two matching
    exports from the wrong profile suppress deltas. This checks recorded
@@ -338,10 +353,13 @@ redirected summary in local ignored storage.
 
 ## Save and recall Show Looks
 
-**Show Looks** is an optional tab on the main `SHOW_CONTROL`. It stores the
-creative settings of the current 3080 look in an ignored local JSON file under
-`runtime/show-looks/3080ti_16gb/`. It does not store a TOE, a prompt, an image,
-or a worker or model path. Do not move these files to another workstation.
+**Show Looks** is an optional tab on the main `SHOW_CONTROL`. It stores
+creative settings in ignored local JSON under `runtime/show-looks/3080ti_16gb/`
+for the default 3080 install or `runtime/show-looks/5090/` for an [explicit,
+guarded 5090 stage](#prepare-a-later-5090-update). It does not store a TOE, a
+prompt, an image, or a worker or model path. Do not move these files between
+workstations. A look labeled for another profile is rejected even if copied
+into the current profile's directory.
 
 ### Install on a separate 3080 stage
 
@@ -362,7 +380,7 @@ The preview does not install anything. Verify `add_show_looks`, the active
 3080 profile and local installation, and the intended provider/layout. If
 approved, run `looks.install(root, **options)`. This adds a parameter page
 and a small `WORKING_PIPELINE/SHOW_LOOKS` DAT bank only. It does not save,
-apply a look, start a worker, reroute outputs, or change the 5090. If it
+apply a look, start a worker, or reroute outputs. If it
 refuses the stage or reports an incomplete installation, stop and do not
 save over the accepted TOE. An existing Look bank is not reinstalled in place.
 
@@ -374,7 +392,7 @@ save over the accepted TOE. An existing Look bank is not reinstalled in place.
    `SHOW_LOOKS/LOOK_DIFF` and omitted. Pick different names for each look.
 2. Select a saved name and press **Preview Changes**. Inspect `LOOK_DIFF`
    for the context and each changed control's current and saved values.
-   A look must match the 3080 profile, active geometry provider, layout,
+   A look must match the installed profile, active geometry provider, layout,
    configured wall size, and completion mode. These settings are checked,
    not changed by a look. A saved control that is now bound, exported,
    expression-driven, read-only, or disabled prevents application.
@@ -395,7 +413,7 @@ over if you switch layouts; there is no automatic look recall. It excludes
 routing, quality and geometry budgets, audio, workers, sensors, and calibration.
 
 For live acceptance, keep the project off the audience feeds or in manual
-Standby. Rehearse two distinct looks with a fixed source on the 3080 stage.
+Standby. Rehearse two distinct looks with a fixed source on the local stage.
 Check recursive errors and visually compare the synchronized source reference
 and the single, panoramic left/center/right, and artistic left/center/right
 outputs before applying, after applying, and after undoing. Repeat for each

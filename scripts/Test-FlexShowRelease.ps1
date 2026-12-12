@@ -25,7 +25,7 @@ never changes Git state or tracked project files.
 Quick runs maintenance, Show Readiness, Show Ops, Rehearsal, and Show Looks
 contracts, including offline report comparison and synthetic look rollback,
 without the full unit suite, benchmark, or initializer smoke. The combined
-three-panel 5090 handoff keeps worker changes deferred and is simulated;
+four-panel 5090 handoff keeps worker changes deferred and is simulated;
 Quick is not release or hardware acceptance.
 Both modes retain publication checks unless the caller
 explicitly delegates them to CI with SkipPublicSync. Optional Config runs

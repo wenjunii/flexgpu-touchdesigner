@@ -6,8 +6,8 @@ Preserve the destination's latest local TOE and settings; do not replace them
 with the 3080 `.46` or rerun workstation initialization. The checklist below is
 for original/new-workstation bootstrap; dated checkpoint records are historical.
 
-For an existing 5090 receiving Readiness, Show Ops, Rehearsal, offline report
-comparison, and the reviewed worker pins, use the
+For an existing 5090 receiving Readiness, Show Ops, Rehearsal, Show Looks,
+offline report comparison, and the reviewed worker pins, use the
 [deferred show handoff](SHOW_READINESS.md#prepare-a-later-5090-update) instead
 of rebuilding the workstation. It keeps the accepted TOE, launcher, and
 worker environments available while new candidates are tested separately.

@@ -74,6 +74,8 @@ class Scene(unittest.TestCase):
                          Wallwidth=1920, Wallheight=1080, Lookname="crisp-look", Pointbudget=147456,
                          Audioenabled=False, Gpuindex=0, **values)
         self.adapter = Node(looks.PIPE + "/SOURCES/STREAMDIFFUSION_ADAPTER", self.writes, Geometrysource="moge2")
+        for name in looks.GEOMETRY_BRIDGES:
+            self.adapter.children[name] = Node(self.adapter.path + "/" + name, self.writes, Profile=looks.PROFILE)
         self.role = Node(looks.PIPE + "/ROLE_BRIDGE", self.writes, Mode="local")
         self.completion = Node(looks.PIPE + "/COMPLETION", self.writes, Mode="fog")
         self.pipe.children.update({"SHOW_CONTROL": self.show, "ROLE_BRIDGE": self.role,
@@ -84,14 +86,59 @@ class Scene(unittest.TestCase):
     def look_file(self):
         return self.repo / looks.DIRECTORY / (self.show.par.Lookname.eval() + ".json")
 
-    def pulse(self, name, expected):
+    def pulse(self, name, expected, *, expected_profile=looks.PROFILE):
         result = self.session.pulse(name, self.pipe, self.show, self.repo, self.project.folder,
-                                    self.project.name, CONSTANT)
+                                    self.project.name, CONSTANT, expected_profile=expected_profile)
         self.assertEqual(result["status"], expected, result)
         return result["message"]
 
+    def stage_5090(self):
+        self.project.name = "FlexShow-looks-stage-5090.1.toe"
+        self.toe = self.folder / self.project.name
+        self.backup = self.folder / "FlexShow-accepted-5090.toe"
+        self.toe.write_bytes(bytes(1024))
+        self.backup.write_bytes(bytes(1024))
+        self.show.par.Qualityprofile.value = "5090"
+        for name in looks.GEOMETRY_BRIDGES:
+            self.adapter.op(name).par.Profile.value = "5090"
+        return dict(backup_path=self.backup, working_name=self.project.name, expected_profile="5090")
+
 
 class RuntimeTests(Scene):
+    def test_5090_session_is_explicit_and_uses_only_5090_looks(self):
+        self.pulse("Looksave", "saved")
+        laptop = self.look_file
+        contents = laptop.read_bytes()
+        self.stage_5090()
+        workstation = self.repo / looks.DIRECTORY.with_name("5090") / laptop.name
+        self.pulse("Looksave", "refused")
+        self.assertFalse(workstation.exists())
+        self.pulse("Lookpreview", "refused", expected_profile="5090")
+        self.pulse("Looksave", "saved", expected_profile="5090")
+        self.assertEqual(json.loads(workstation.read_bytes())["context"]["profile"], "5090")
+        self.assertEqual(laptop.read_bytes(), contents)
+
+        self.show.par.Brightness.value = 0.5
+        self.pulse("Lookpreview", "preview", expected_profile="5090")
+        bridge = self.adapter.op("DEPTH_ANYTHING_GEOMETRY_BRIDGE").par.Profile
+        bridge.value = looks.PROFILE
+        self.pulse("Lookapply", "refused", expected_profile="5090")
+        self.assertEqual(self.writes, [])
+        bridge.value = "5090"
+        self.pulse("Lookpreview", "preview", expected_profile="5090")
+        self.assertIn("5090 /", self.session.details[0])
+        self.pulse("Lookapply", "applied", expected_profile="5090")
+        self.assertEqual(self.show.par.Brightness.eval(), 0.0)
+        self.pulse("Lookundo", "undone", expected_profile="5090")
+        self.assertEqual(self.show.par.Brightness.eval(), 0.5)
+
+        imported = json.loads(contents)
+        imported["name"] = "wrong-profile"
+        workstation.with_name("wrong-profile.json").write_text(json.dumps(imported), encoding="utf-8")
+        self.show.par.Lookname.value = "wrong-profile"
+        self.assertIn("differs", self.pulse("Lookpreview", "refused", expected_profile="5090"))
+        self.assertEqual(laptop.read_bytes(), contents)
+
     def test_round_trip_each_layout_and_both_providers(self):
         original_toe = self.toe.read_bytes()
         for i, provider in enumerate(looks.PROVIDER_SCALE):
@@ -290,7 +337,50 @@ class InstallerTests(Scene):
             create.assert_not_called()
         self.assertEqual(self.writes, [])
 
+    def test_combined_preflight_verifies_all_four_panels_without_writes(self):
+        options = self.stage_5090()
+        ops = installer.rehearsal.ops
+        self.adapter.children["STREAMDIFFUSION_HOST"] = object()
+        for surface in ops.SURFACES:
+            for name in ops.live_routes(surface):
+                self.pipe.children[name] = SimpleNamespace(family="TOP")
+        with patch.object(installer.rp, "_ensure") as build, \
+                patch.object(installer.rehearsal, "_checkout", return_value=self.repo):
+            plan = installer.preview_5090_handoff(self.root, **options)
+            self.assertEqual(plan["readiness"]["action"], "add_readiness_tab")
+            self.assertEqual(plan["show_ops"]["action"], "add_show_ops")
+            self.assertEqual(plan["rehearsal"]["action"], "add_rehearsal_after_readiness")
+            self.assertEqual(plan["show_looks"]["action"], "add_show_looks")
+            self.assertFalse(plan["look_files_changed"])
+            self.assertEqual(plan["worker_candidates"]["status"], "deferred")
+            self.assertFalse(plan["applied"])
+            self.assertFalse(plan["projector_mapping_changed"])
+            with self.assertRaisesRegex(ValueError, "explicit 5090"):
+                installer.preview_5090_handoff(self.root, **dict(options, expected_profile=looks.PROFILE))
+            with self.assertRaisesRegex(ValueError, "named staging TOE"):
+                installer.preview_5090_handoff(self.root, **dict(options, working_name="other-5090.toe"))
+            with self.assertRaisesRegex(ValueError, "same-folder machine-local rollback"):
+                installer.preview_5090_handoff(self.root, **dict(options, backup_path=self.toe))
+            self.pipe.children[installer.NODE] = Node(looks.PIPE + "/" + installer.NODE, self.writes)
+            with self.assertRaisesRegex(RuntimeError, "user owned"):
+                installer.preview_5090_handoff(self.root, **options)
+            build.assert_not_called()
+        self.assertEqual(self.writes, [])
+        self.assertFalse((self.repo / "runtime").exists())
+
     def test_install_only_owns_new_page_and_dat_bank_and_cold_reopen_is_idle(self):
+        self._check_install(self.options)
+
+    def test_5090_installer_binds_profile_into_embedded_callback(self):
+        options = self.stage_5090()
+        with self.assertRaisesRegex(ValueError, "tag does not match"):
+            installer.preview_install(self.root, backup_path=self.backup, working_name=self.project.name)
+        self._check_install(options)
+        workstation = self.repo / looks.DIRECTORY.with_name("5090") / "crisp-look.json"
+        self.assertTrue(workstation.is_file())
+        self.assertFalse((self.repo / looks.DIRECTORY).exists())
+
+    def _check_install(self, options):
         created, lookup, bindings = {}, {self.pipe.path: self.pipe}, {}
 
         def create(parent, kind, name, report):
@@ -321,7 +411,8 @@ class InstallerTests(Scene):
         page = SimpleNamespace(name=installer.PAGE)
         with patch.multiple(installer.rp, _ensure=create, _text=text, _expr=bind, _custom=custom,
                             _page=lambda *_: page, _style=Mock(), _set=Mock(return_value=True)):
-            result = installer.install(self.root, **self.options)
+            result = installer.install(self.root, **options)
+        self.assertEqual(result["context"]["profile"], options.get("expected_profile", looks.PROFILE))
         self.assertFalse(result["saved"])
         self.assertFalse(result["look_applied"])
         self.assertEqual(created, {installer.NODE: "baseCOMP", installer.CALLBACK: "parameterexecuteDAT",
@@ -350,7 +441,7 @@ class InstallerTests(Scene):
         self.assertIn("Preview this look", bank.op(installer.DIFF).text)
         self.assertEqual(self.writes, [])
         with self.assertRaisesRegex(RuntimeError, "already present"):
-            installer.install(self.root, **self.options)
+            installer.install(self.root, **options)
 
 
 if __name__ == "__main__":
