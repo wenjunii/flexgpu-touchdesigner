@@ -336,6 +336,73 @@ verify identical source content or generator settings, prove actual downtime,
 or replace inspection of wall visuals and a thermal soak. Keep reports and any
 redirected summary in local ignored storage.
 
+## Save and recall Show Looks
+
+**Show Looks** is an optional tab on the main `SHOW_CONTROL`. It stores the
+creative settings of the current 3080 look in an ignored local JSON file under
+`runtime/show-looks/3080ti_16gb/`. It does not store a TOE, a prompt, an image,
+or a worker or model path. Do not move these files to another workstation.
+
+### Install on a separate 3080 stage
+
+Leave generation and workers stopped for installation. Keep the accepted
+3080 TOE and launcher unchanged. Use native **Save As** to create a new 3080
+staging basename in this checkout's `projects/` folder, beside its verified
+rollback TOE. Use the earlier Textport import snippet to set `repo` and
+`root`, then substitute the actual stage and backup filenames:
+
+```python
+import show_looks as looks
+options = dict(working_name='FlexShow-looks-stage-3080.1.toe',
+               backup_path=Path(project.folder) / 'FlexShow-accepted-3080.toe')
+print(looks.preview_install(root, **options))
+```
+
+The preview does not install anything. Verify `add_show_looks`, the active
+3080 profile and local installation, and the intended provider/layout. If
+approved, run `looks.install(root, **options)`. This adds a parameter page
+and a small `WORKING_PIPELINE/SHOW_LOOKS` DAT bank only. It does not save,
+apply a look, start a worker, reroute outputs, or change the 5090. If it
+refuses the stage or reports an incomplete installation, stop and do not
+save over the accepted TOE. An existing Look bank is not reinstalled in place.
+
+### Save, preview, apply, undo
+
+1. Set the creative controls on the separate stage. In **Show Looks**, enter
+   a name such as `crisp-wrap-moge2` and press **Save Look**. An existing name
+   is never overwritten. Protected or missing controls are listed in
+   `SHOW_LOOKS/LOOK_DIFF` and omitted. Pick different names for each look.
+2. Select a saved name and press **Preview Changes**. Inspect `LOOK_DIFF`
+   for the context and each changed control's current and saved values.
+   A look must match the 3080 profile, active geometry provider, layout,
+   configured wall size, and completion mode. These settings are checked,
+   not changed by a look. A saved control that is now bound, exported,
+   expression-driven, read-only, or disabled prevents application.
+3. Press **Apply Look** only after reviewing the diff. A change to the saved
+   values, the context, or the sampled controls invalidates the preview. If
+   application fails or readback differs, the prior editable values are
+   restored; stop without saving if rollback cannot be verified.
+4. **Undo Last Apply** reverses the most recent successful application in
+   this session, provided the context and modified values still match. It
+   will not wipe out later manual edits. On a cold reopen, use a fresh preview;
+   old diff text on disk is not approval, and undo state is not saved.
+
+The snapshot covers the point size and global scale, **only the active
+provider's** scale, fog density, and grade. With a triple layout it also
+captures the three wall pans/scales and the selected layout's framing. The
+global controls and the pans/scales shared by both triple layouts still carry
+over if you switch layouts; there is no automatic look recall. It excludes
+routing, quality and geometry budgets, audio, workers, sensors, and calibration.
+
+For live acceptance, keep the project off the audience feeds or in manual
+Standby. Rehearse two distinct looks with a fixed source on the 3080 stage.
+Check recursive errors and visually compare the synchronized source reference
+and the single, panoramic left/center/right, and artistic left/center/right
+outputs before applying, after applying, and after undoing. Repeat for each
+provider separately. The local source tests check value rollback, not pixels,
+physical projectors, GPU performance, or venue acceptance. Do not promote or
+save over the accepted TOE based on those tests.
+
 ## Manual audience program and wall setup
 
 The optional **Show Ops** tab on main `SHOW_CONTROL` controls a separate

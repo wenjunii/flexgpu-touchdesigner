@@ -434,6 +434,12 @@ to compare two local v2 reports without opening TouchDesigner. It shows sampled
 timing, stale geometry, and observed recovery, withholds deltas when the runs
 aren't comparable, and leaves the input reports and workstation settings alone.
 
+Optional [Show Looks](docs/SHOW_READINESS.md#save-and-recall-show-looks) saves a
+named local snapshot of camera framing, point size/scale, fog, and grading on a
+separate 3080 staging TOE. Preview the differences before applying them and use
+Undo Last Apply to restore the previous values. Looks match the active show
+context and never change how the project launches. There is no 5090 install.
+
 Alternatively, presets are ready to run in place. To make an untracked local
 copy, keep it in the same directory so its relative project paths remain
 valid:
