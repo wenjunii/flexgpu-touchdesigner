@@ -27,9 +27,12 @@ material.
    component and working pipeline must not be exported automatically.
 6. Save as a new ignored working TOE only after the live project is healthy.
    TouchDesigner's versioned-save option may create a `.1.toe` successor.
-7. Copy `.codex/config.toml.example` to the ignored
-   `.codex/config.toml` and replace every placeholder with an absolute local
-   path. Set `TD_KNOWLEDGE_MCP_PYTHON` to the `td-knowledge-mcp` project's own
+7. Only if `.codex/config.toml` is missing, copy `.codex/config.toml.example`
+   to that ignored path. Otherwise update the existing TD Knowledge table in
+   place. Replace every placeholder with an absolute local path.
+   Keep [optional Codex defaults](../README.md#optional-codex-defaults-for-development)
+   above all tables; they are not server arguments. Set
+   `TD_KNOWLEDGE_MCP_PYTHON` to the `td-knowledge-mcp` project's own
    `.venv/Scripts/python.exe`, not the `td-ai-assistant` library interpreter;
    those environments can have different dependencies. Keep the `--envoy-config` argument pointed at
    `runtime/embody-ai/.embody/envoy.json` and `--project-context` pointed at

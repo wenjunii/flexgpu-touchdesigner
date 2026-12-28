@@ -101,6 +101,8 @@ PUBLIC_CALIBRATION_DIGEST = (
 )
 
 BLOCKED_PATH_GLOBS = (
+    ".codex/config.toml",
+    "**/.codex/config.toml",
     "config/local-*",
     "config/*-local.*",
     "config/show-config.json",
@@ -924,6 +926,7 @@ def run_self_test() -> list[str]:
         "paid/sdk/plugin.dll",
         "credentials/service-account.json",
         "config/local-flexshow.json",
+        ".codex/config.toml",
         ".env.production",
         "keys/id_rsa",
         "models/geometry.safetensors",
@@ -936,6 +939,7 @@ def run_self_test() -> list[str]:
         "src/flexgpu/config.py",
         "assets/original-public-texture.png",
         ".env.example",
+        ".codex/config.toml.example",
         "projects/FlexShow.toe",
     )
     for path in blocked_paths:

@@ -1,3 +1,8 @@
+# Optional FlexGPU development preference. Uncomment both lines in the
+# ignored project config, above all tables. Leave other machines unchanged.
+# model = "gpt-6.3-astra"
+# model_reasoning_effort = "xhigh"
+
 [mcp_servers.td-knowledge]
 command = '<ABSOLUTE_PATH_TO_TD_KNOWLEDGE_MCP_PYTHON>'
 args = [
