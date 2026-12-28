@@ -153,6 +153,36 @@ local paths. The configuration follows FlexGPU's active Envoy instance through
 its ignored registry and applies the `/project1/flexgpu` identity guard, so a
 second TouchDesigner project cannot be mistaken for this one.
 
+### Optional Codex defaults for development
+
+For the 3080 workflow, set these **top-level** keys in the ignored
+`.codex/config.toml`, before the first `[table]`. Edit existing keys in place;
+do not replace the file or its TD Knowledge MCP settings.
+
+```toml
+model = "gpt-6.3-astra"
+model_reasoning_effort = "xhigh"
+```
+
+From the checkout root, verify the saved values with Python 3.11+:
+
+```powershell
+python .\tools\check_codex_defaults.py
+```
+
+The check reads only this project's config; it does not start Codex, MCP or
+TouchDesigner. Exit codes: `0` match, `1` missing or different keys, `2` unavailable
+or unreadable config or unsupported Python. It does not verify the active model.
+[Codex project settings](https://developers.openai.com/codex/config-basic/)
+require a trusted checkout and can be overridden for a session. See the
+[model and reasoning settings](https://developers.openai.com/codex/config-reference/).
+
+The [example](.codex/config.toml.example) leaves both lines commented out.
+These preferences do not change StreamDiffusionTD, the geometry workers or
+GPU profiles. Keep each machine's settings local; no 4090/5090 change is needed.
+
+### Check the TD Knowledge bridge
+
 Run the wiring preflight after restarting TouchDesigner or the MCP client:
 
 ```powershell

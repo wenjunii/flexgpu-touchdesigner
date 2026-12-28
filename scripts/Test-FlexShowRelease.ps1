@@ -594,7 +594,7 @@ try {
     } else {
         Invoke-CheckedPython -Name 'Run quick maintenance and show-control contracts (not the full suite)' -Arguments @(
             '-m', 'unittest', '-q',
-            'tests.test_ci_scope', 'tests.test_local_maintenance',
+            'tests.test_ci_scope', 'tests.test_local_maintenance', 'tests.test_codex_defaults',
             'tests.test_dependency_maintenance', 'tests.test_release_script_source',
             'tests.test_show_readiness', 'tests.test_show_ops', 'tests.test_show_rehearsal',
             'tests.test_compare_rehearsals', 'tests.test_show_looks', 'tests.test_show_monitor',

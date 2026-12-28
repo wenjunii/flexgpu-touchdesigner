@@ -53,6 +53,9 @@ class PublicSyncPolicyTests(unittest.TestCase):
             "weights/model.gguf",
             "keys/operator.pem",
             "config/local-flexshow.json",
+            ".codex/config.toml",
+            r".CODEX\CONFIG.TOML",
+            "nested/.codex/config.toml",
             "captures/audience/frame-0001.ppm",
             "commissioning/site-a/manifest.json",
             "recordings/rehearsal/depth.pgm",
@@ -67,6 +70,7 @@ class PublicSyncPolicyTests(unittest.TestCase):
             "src/flexgpu/config.py",
             "assets/original-public-texture.png",
             ".env.example",
+            ".codex/config.toml.example",
             "projects/FlexShow.toe",
         )
         for path in allowed:
