@@ -278,7 +278,7 @@ cross-profile, or ambiguously named local files:
 # Run this separate pair only on the RTX 3080 workstation.
 .\scripts\Set-FlexShowLocalProject.ps1 `
   -Config .\config\local-moge2-3080.json `
-  -Project .\projects\FlexShow-moge2-embody-podcast-local-3080.47.toe `
+  -Project .\projects\FlexShow-rehearsal-local-3080.52.toe `
   -ExpectedTier 3080ti_16gb `
   -WhatIf
 ```
@@ -308,6 +308,15 @@ Generate each local configuration on its own computer. Never copy or commit
 either local JSON file because it contains that computer's absolute project
 path and GPU UUID. Never open the 3080 working TOE as the 5090 save target, or
 vice versa. Git intentionally ignores all of these local files.
+
+The 3080 **rehearsal launcher** now targets
+`FlexShow-rehearsal-local-3080.52.toe`. It includes the Performance tab and
+render efficiency changes. On that laptop, preview the next launch with
+`.\scripts\Start-FlexShow.ps1 -Config .\config\local-moge2-3080.json`.
+Check for `dry-run`, `3080ti_16gb` and the numbered `.52.toe` before adding
+`-Start`. Don't start a second instance if the project is already open.
+This is a local rehearsal target, not a venue release. To revert the launcher,
+use the retargeting helper above with the previous audio checkpoint.
 
 The accepted 3080 audio checkpoint is
 `FlexShow-moge2-embody-podcast-local-3080.47.toe`, with an empty/offloaded
@@ -424,7 +433,7 @@ and the selected wall TOPs are cooking at the configured size. The panel is
 read-only; it never starts a worker or changes a feed. Its opt-in performance
 report stays under the local, ignored `runtime/` directory. The separate 3080
 `.48` rehearsal copy cold-opened with the panel installed and the single-wall
-TOP at 1920×1080; `.47` remains the accepted launcher target. This was an idle
+TOP at 1920×1080. This was an idle
 check with no private generator or real geometry worker running, not a visual
 or recovery acceptance test. Only the source and runbook are shared.
 
@@ -471,7 +480,7 @@ The 3080 `.49` candidate cold-reopened with all three controls and four
 1920×1080 program TOPs. With the generator off, sampled output on Return to
 Live matched the original single, panoramic, and artistic renders. Actual
 generated imagery, worker recovery, and physical projectors were not tested.
-The 3080 launcher still targets `.47`, and the 5090 deployment is separate.
+The 5090 deployment is separate.
 
 The optional [Rehearsal controls](docs/SHOW_READINESS.md#rehearsal-controls-on-the-3080)
 add **Start Rehearsal**, **Mark Event**, and **Finish & Export** to a separate
@@ -499,9 +508,22 @@ completion, and geometry settings. Older v2 pairs keep their previous checks.
 The default is a separate 3080 staging TOE. A 5090 stage requires an
 explicit profile and its own local rollback; no installation is automatic.
 
+The optional [3080 Performance tab](docs/SHOW_READINESS.md#3080-performance-test)
+separates TouchDesigner FPS, reported generator FPS and **accepted geometry
+results per second**. **Start Performance Test** also samples device VRAM,
+utilization, temperature and thermal slowdown flags. **Finish & Export**
+writes a local report. Suggestions never change the point cloud, wall size,
+worker settings or GPU clocks. The tab needs a separate 3080 staging install;
+the other machines and existing rehearsal tabs are unchanged.
+
+The [3080 render efficiency upgrade](docs/SHOW_READINESS.md#3080-render-efficiency-upgrade)
+is separate and opt-in. It suppresses unused wall thumbnails, enforces
+**Point Budget** across the full image, and limits old color and depth
+carryover on scene changes. It does not change projector assignments.
+
 For a 3080 performance comparison, export two runs with the same provider,
-source and viewer state. From the repository root, substitute the actual
-local report names:
+source and viewer state. Pair two Performance reports or two ordinary
+rehearsals. From the repository root, substitute the actual local report names:
 
 ```powershell
 .\scripts\Compare-FlexShowRehearsals.ps1 -ExpectedProfile 3080ti_16gb -RequireMonitor `
@@ -1707,8 +1729,9 @@ $env:FLEXSHOW_PYTHON = (Get-Command python).Source
 `Full` remains the default. Both modes check dependencies, compile Python,
 validate public configurations, parse PowerShell, preview the sensor wrapper,
 check TD Knowledge public wiring, and scan publication candidates/history.
-Quick runs maintenance, Show Readiness, Show Ops, Rehearsal, Show Looks and
-Show Monitor contracts. It tests the handoff source checker with simulated
+Quick runs maintenance, Show Readiness, Show Ops, Rehearsal, Show Looks,
+Show Monitor, Performance and 3080 render efficiency contracts. It tests
+the handoff source checker with simulated
 Git metadata, simulates the five-panel 5090 preview and checks
 for the wrong profile, provider or workload without touching a workstation.
 Full additionally runs the complete unit suite, synthetic benchmark, and

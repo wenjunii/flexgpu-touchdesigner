@@ -22,8 +22,9 @@ The script never launches TouchDesigner or show processes. Live TouchDesigner,
 private adapter, physical sensor, dual-GPU, headset, and venue acceptance tests
 remain separate machine-local gates. It uses temporary and ignored outputs but
 never changes Git state or tracked project files.
-Quick runs maintenance, Show Readiness, Show Ops, Rehearsal, Show Monitor and
-Show Looks contracts, including offline comparison, bridge result expiry
+Quick runs maintenance, Show Readiness, Show Ops, Rehearsal, Show Monitor,
+Performance, 3080 render efficiency and Show Looks contracts, including
+offline comparison, bridge result expiry
 and synthetic look rollback, without the full unit suite, benchmark, or
 initializer smoke. The five-panel 5090 preview and v3 comparison tests
 are simulated; the read-only PR #52 source handoff guard is tested with
@@ -600,6 +601,7 @@ try {
             'tests.test_dependency_maintenance', 'tests.test_release_script_source',
             'tests.test_show_readiness', 'tests.test_show_ops', 'tests.test_show_rehearsal',
             'tests.test_compare_rehearsals', 'tests.test_show_looks', 'tests.test_show_monitor',
+            'tests.test_show_performance', 'tests.test_render_efficiency_3080',
             'tests.test_moge2_bridge_runtime.BridgeThreadingTests.test_result_freshness_expires_after_worker_loss'
         )
     }

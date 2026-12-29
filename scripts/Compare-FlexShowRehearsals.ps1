@@ -13,6 +13,9 @@ stdout, not a file. V3 checks sampled RGB/XYZ sizing, active look and geometry
 settings. A v2/v3 pair requires review. Two v2 files retain their older scope
 unless RequireMonitor is set. RequireMonitor requires v3 data in both files;
 it does not require the optional round-trip probe or a currently open viewer.
+Two 3080 Performance exports also compare generator FPS, geometry Hz,
+temperature, GPU load, VRAM and thermal flags. Do not mix a Performance
+test and a regular rehearsal. Missing counters are not treated as zero.
 
 Exit: 0 comparable, 1 review needed, 2 invalid/missing reports.
 No TouchDesigner, worker, dependency installation, or Git operation.

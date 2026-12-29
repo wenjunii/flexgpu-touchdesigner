@@ -11,6 +11,7 @@ if not __package__:
     sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 
 from touchdesigner import show_readiness_runtime as runtime
+from touchdesigner import show_performance_runtime as performance
 
 
 MAX_BYTES = 4 * 1024 * 1024
@@ -57,7 +58,7 @@ def _choice(value, choices, label):
     raise ReportError(f"Invalid {label}.")
 
 
-def _row(value, elapsed, previous, monitored):
+def _row(value, elapsed, previous, monitored, diagnostic=False):
     if not isinstance(value, dict) or not isinstance(value.get("code"), str) or not value["code"]:
         raise ReportError("Invalid readiness sample.")
     stamp = _number(value.get("elapsed_s"), "sample time", maximum=elapsed)
@@ -80,6 +81,17 @@ def _row(value, elapsed, previous, monitored):
                      geometry_roundtrip_ms=_number(value.get("geometry_roundtrip_ms"), "round trip", nullable=True))
     elif "workload" in value:
         raise ReportError("Monitor samples require a v3 report.")
+    if diagnostic:
+        if value.get("profile") != performance.PROFILE:
+            raise ReportError("Performance data requires the 3080 profile.")
+        for key, limit in performance.LIMITS.items():
+            extra[key] = _number(value.get(key), key, maximum=limit, nullable=True)
+        for key in performance.FLAGS:
+            if value.get(key) is not None and type(value[key]) is not bool:
+                raise ReportError("Invalid thermal flag.")
+            extra[key] = value.get(key)
+        if (extra["gpu_used_mb"] or 0) > (extra["gpu_total_mb"] or 0):
+            raise ReportError("Invalid device memory usage.")
     return dict(
         elapsed_s=stamp, code=value["code"], wall_size=tuple(size),
         profile=_choice(value.get("profile"), runtime.PROFILES, "GPU profile"),
@@ -95,6 +107,9 @@ def summarize(report):
     if not isinstance(report, dict) or report.get("version") not in (runtime.REPORT_VERSION, runtime.MONITOR_REPORT_VERSION):
         raise ReportError("Expected a FlexGPU v2 or v3 rehearsal report. Export a new rehearsal if needed.")
     monitored = report["version"] == runtime.MONITOR_REPORT_VERSION
+    diagnostic = "performance_version" in report
+    if diagnostic and (not monitored or report["performance_version"] != performance.VERSION):
+        raise ReportError("Unsupported Performance report.")
     if report.get("live_visual_acceptance") is not False:
         raise ReportError("Expected a metadata-only rehearsal report.")
     duration = report.get("requested_duration_s")
@@ -112,7 +127,7 @@ def summarize(report):
     run = runtime.Rehearsal(0, duration)
     previous = None
     for value in rows:
-        sample = _row(value, elapsed, previous, monitored)
+        sample = _row(value, elapsed, previous, monitored, diagnostic)
         run.rows.append(sample)
         previous = sample["elapsed_s"]
 
@@ -154,13 +169,18 @@ def summarize(report):
                 reason = "changed during the run" if len(values) > 1 else "was not verified"
                 issues.append(f"{label} {reason}.")
     metrics = TIMING_FIELDS + (MONITOR_FIELDS if monitored else ())
+    counts = {metric: sum(row[key] is not None for row in run.rows) for key, metric, _ in metrics}
+    if diagnostic:
+        measured, available = performance.statistics(run.rows)
+        counts.update(available)
+        stats.update(measured)
+        metrics += performance.METRICS
     return dict(
-        report_version=report["version"],
+        report_version=report["version"], diagnostic=diagnostic,
         settings=scope, elapsed_s=elapsed, sample_count=count, coverage_pct=round(coverage, 2),
         live_samples=live, live_sample_pct=round(100 * live / count, 2) if count else None,
         stale_samples=stale, stale_sample_pct=round(100 * stale / count, 2) if count else None,
-        timing_sample_counts={metric: sum(row[key] is not None for row in run.rows)
-                              for key, metric, _ in metrics},
+        timing_sample_counts=counts,
         recovery_seconds=[entry["seconds_to_observed_live"] for entry in stats["worker_recoveries"]],
         issues=issues, **{metric: stats.get(metric) for _, metric, _ in metrics},
     )
@@ -186,6 +206,8 @@ def compare(baseline, candidate, *, allow_provider_change=False, expected_profil
     provider_changed = False
     monitored = baseline["report_version"] == runtime.MONITOR_REPORT_VERSION
     same_version = baseline["report_version"] == candidate["report_version"]
+    if baseline["diagnostic"] != candidate["diagnostic"]:
+        reasons.append("Use two Performance tests or two ordinary rehearsals.")
     if not same_version:
         reasons.append("Report versions differ; export both runs with the same recorder.")
     elif require_monitor and not monitored:
@@ -217,6 +239,12 @@ def compare(baseline, candidate, *, allow_provider_change=False, expected_profil
         for _, metric, _ in TIMING_FIELDS + (MONITOR_FIELDS if monitored else ()):
             if all(side["timing_sample_counts"][metric] >= MIN_SAMPLES for side in (baseline, candidate)):
                 deltas[metric] = round(candidate[metric] - baseline[metric], 3)
+        if baseline["diagnostic"]:
+            for _, metric, _ in performance.METRICS:
+                if all(side["timing_sample_counts"][metric] >= max(
+                        MIN_SAMPLES, side["sample_count"] * MIN_COVERAGE_PCT / 100)
+                        for side in (baseline, candidate)):
+                    deltas[metric] = round(candidate[metric] - baseline[metric], 3)
         if all(len(values) == 1 and values[0] is not None for values in recoveries):
             deltas["single_restart_recovery_s"] = round(recoveries[1][0] - recoveries[0][0], 3)
 
@@ -270,6 +298,8 @@ def _text(result):
     yield f"\n{'Sampled metric':30} {'Baseline':>12} {'Candidate':>12} {'Change':>12}"
     metrics = TIMING_FIELDS + (MONITOR_FIELDS if any(side["report_version"] == runtime.MONITOR_REPORT_VERSION
                                                      for side in (a, b)) else ())
+    if a["diagnostic"] or b["diagnostic"]:
+        metrics += performance.METRICS
     for key, label in (("live_sample_pct", "Live samples (%)"),
                        ("stale_sample_pct", "Stale geometry samples (%)"),
                        *((metric, label) for _, metric, label in metrics)):
@@ -277,6 +307,9 @@ def _text(result):
         yield f"{label:30} {cell(a.get(key)):>12} {cell(b.get(key)):>12} {delta:>12}"
     if not result["reasons"] and any(metric not in deltas for _, metric, _ in metrics):
         yield f"A timing change requires at least {MIN_SAMPLES} measured values per metric in each run."
+    if a["diagnostic"] or b["diagnostic"]:
+        yield ("Performance changes also require 80% readings per metric. "
+               "Thermal % counts known SW/HW slowdown samples, not continuous time.")
     for label, side in (("Baseline", a), ("Candidate", b)):
         values = side["recovery_seconds"]
         recovery = ", ".join("unobserved" if v is None else f"{v:.2f}s" for v in values)
