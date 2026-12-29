@@ -37,7 +37,7 @@ class DepthAnythingIntegrationSourceTests(unittest.TestCase):
             "numpy==2.4.6",
             "opencv-python==5.1.0.95",
             "huggingface-hub==2.5.0",
-            "transformers==5.24.1",
+            "transformers==5.27.1",
             "safetensors==0.8.0",
         ):
             self.assertIn(marker, requirements)

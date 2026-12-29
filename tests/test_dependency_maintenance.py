@@ -70,7 +70,7 @@ class DependencyMaintenanceTests(unittest.TestCase):
         moge = (ROOT / "integrations/moge2/requirements-runtime.txt").read_text()
         self.assertIn("scipy==1.17.1", moge)
 
-    def test_all_image_runtimes_use_same_patched_pillow(self):
+    def test_all_image_runtimes_use_same_pinned_pillow(self):
         for path in (ROOT / "requirements-test.txt", *sorted((ROOT / "integrations").glob("*/requirements-runtime.txt"))):
             pins = [line for line in path.read_text().splitlines() if line.lower().startswith("pillow==")]
             self.assertEqual(pins, ["Pillow==13.0.0"], str(path))
@@ -103,6 +103,18 @@ class DependencyMaintenanceTests(unittest.TestCase):
         with patch.object(smoke.metadata, "version", return_value="0.0.0"):
             with self.assertRaisesRegex(RuntimeError, "installed.*expected"):
                 smoke.check_versions("depth_anything")
+
+    def test_transformers_floor_survives_matching_manifest_and_wheel_rollback(self):
+        for pin in ("", "5.9.0", "5.24.1", "5.25.0rc1", "5.25.0", "5.27.1"):
+            manifest = f"transformers=={pin}" if pin else ""
+            installed = {"transformers": pin, "torch": "2.11.0", "torchvision": "0.26.0"}
+            with self.subTest(pin=pin), patch.object(Path, "read_text", return_value=manifest), \
+                    patch.object(smoke.metadata, "version", side_effect=installed.__getitem__):
+                if pin in {"5.25.0", "5.27.1"}:
+                    self.assertEqual(smoke.check_versions("depth_anything")["transformers"], pin)
+                else:
+                    with self.assertRaisesRegex(RuntimeError, "GHSA-p9cj-vqc4-6qf6"):
+                        smoke.check_versions("depth_anything")
 
     def test_old_python_is_rejected(self):
         with patch.object(smoke.sys, "version_info", (3, 10, 0)):

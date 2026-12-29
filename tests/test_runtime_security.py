@@ -418,7 +418,9 @@ class RuntimeSecurityTests(unittest.TestCase):
         with tempfile.TemporaryDirectory() as directory:
             config = make_config(directory, SLEEP_SCRIPT)
             plan = build_process_plan(config, [GPU])
-            with mock.patch.dict(os.environ, {"ART_SHOW_MODE": "first"}):
+            # patch.dict clears and restores the native environment on exit.
+            # Windows drops empty values, breaking later Git subprocesses.
+            with mock.patch.object(os, "environ", dict(os.environ, ART_SHOW_MODE="first")):
                 start_plan(plan, config, execute=True)
                 try:
                     os.environ["ART_SHOW_MODE"] = "second"

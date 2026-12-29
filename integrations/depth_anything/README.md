@@ -48,8 +48,12 @@ Model acquisition is a separate, explicit network action:
 The environment lives under ignored `.venv/depth-anything/`; the snapshot and
 cache remain under ignored `runtime/`. Normal inference is forced offline and
 verifies the pinned weight and both configuration files before loading them.
-The public runtime pins `transformers==5.24.1`, `huggingface-hub==2.5.0`,
+The public runtime pins `transformers==5.27.1`, `huggingface-hub==2.5.0`,
 `opencv-python==5.1.0.95`, `safetensors==0.8.0`, and `Pillow==13.0.0` together.
+The geometry and webcam workers share this environment. Both use local
+inference, not the Transformers serving CLI. The candidate audit requires
+the exact manifest pin and rejects Transformers releases before 5.25.0
+([security advisory](https://github.com/advisories/GHSA-p9cj-vqc4-6qf6)).
 Python 3.11+ is required; the initializer checks both the base interpreter
 and any existing environment before installing packages, then runs
 `pip check`. Partial automated upgrades
