@@ -388,6 +388,112 @@ Only promote a rehearsal copy to the launcher once it has passed the user's
 visual and recovery checks. Keep TOEs, calibration, recordings and rehearsal
 reports out of Git.
 
+## 3080 render efficiency upgrade
+
+The local 3080 `.52` rehearsal file already contains both this upgrade and
+the Performance tab. Skip the installers on that file. After a cold open,
+verify the selected display and point budget, then run the
+[Performance test](#3080-performance-test) from step 3. Keep the previous
+launcher target available until live recovery and sustained thermal checks pass.
+
+This optional installer targets an existing, backed-up **local 3080** stage,
+not the 4090/5090 builds. It does not change the selected display, output
+resolution, generator, worker profiles, projector destinations or launcher.
+Stop generation and the geometry worker and disarm Send RGB to 3D first.
+Follow the separate-stage and Textport setup below, then use your exact
+staging filename and a different, known-good same-folder 3080 backup:
+
+```python
+import render_efficiency_3080 as efficiency
+opts = dict(working_name='FlexShow-performance-stage-local-3080.1.toe', backup_path=repo / 'projects' / 'FlexShow-rehearsal-local-3080.51.toe')
+print(efficiency.preview_install(root, **opts))
+```
+
+Check the reported preview targets, four branches and two shaders. Run
+`print(efficiency.install(root, **opts))` only on that stage. Reject any
+errors or unexpected targets; discard an incomplete stage without saving.
+Check the results below before saving an accepted stage under a new name.
+
+* **Display Mode** switches previously enabled `window1`–`window3` network
+  previews that directly reference known wall feeds. In Single mode the
+  artistic thumbnails no longer pull three full-resolution renders. Explicit
+  viewers, open output windows and external consumers can still request them.
+  Use the selected wall or `OUT_DISPLAY_ACTIVE` to drive the desired output.
+* **Point Budget** caps the full-image sampling grid on each of the four
+  TOP-to-POP branches. The native Max Points field is inactive in this input
+  mode. Integer rounding can leave a few samples unused. `Pointkeep` is
+  relative to the original source, not a second thinning of an already
+  sparse grid. Check `VISIBLE_POINT_THIN` point counts at two budgets;
+  a slider value alone is not proof. Keep `Pointkeep` and viewer state
+  identical for comparisons: reports don't record those operator settings.
+* **Scene changes**: the frame pulse gates both feedback shaders. Small color
+  and depth differences still blend. Strong local changes take the new sample,
+  and newly invalid depth releases the previous point while retaining the new
+  RGB for completion. Compare source and completed color across a scene cut,
+  check geometry and all wall views, then run a Performance test. This does
+  not change the separate StreamDiffusion host smoothing control.
+
+## 3080 Performance test
+
+This optional tab is for the local **RTX 3080 Ti Laptop** installation only.
+It works independently of Show Monitor and Rehearsal. It does not replace an
+existing observer, change quality, start a worker, take a cue or auto-save.
+
+1. Keep the known-good `.toe` as rollback. In a fresh TouchDesigner session,
+   use **Save As** to create a distinct stage in this checkout's `projects/`
+   folder. Use a new basename, not the launcher's companion file. Confirm the
+   title bar. Run the [Textport setup](#install-in-a-separate-machine-local-working-copy)
+   through `root = op('/project1/flexgpu')`, then use your actual filenames:
+
+   ```python
+   import show_performance as perf
+   opts = dict(working_name='FlexShow-performance-stage-local-3080.1.toe', backup_path=repo / 'projects' / 'FlexShow-rehearsal-local-3080.51.toe')
+   print(perf.preview_install(root, **opts))
+   ```
+
+2. Check for `add_performance_tab` and `3080ti_16gb`. Only then run
+   `print(perf.install(root, **opts))`. Check recursive errors and the
+   **main SHOW_CONTROL → Performance** page. Discard an incomplete stage
+   without saving. Occupied names, other profiles and split transport are refused.
+3. Start generation and the selected worker as usual. Verify synchronized
+   imagery, then keep the selected wall feeds cooking. Leave **Duration** at
+   120 seconds for a first comparison. **TD FPS target** is a reference for
+   suggestions, not a frame limiter. Both settings are captured at Start.
+4. Press **Start Performance Test**. The first samples establish progress.
+   Sampling stops at the duration or on **Finish & Export**. Press that button
+   even after expiry to write `runtime/validation/rehearsals/performance-3080-*.json`.
+   Retry a failed export before closing TD. Unexported tests live in memory
+   only. **Last export** shows peak temperature, the fraction of known
+   samples with thermal slowdown, and how many had a known result.
+   Reports contain sampled metadata, not images, prompts, raw status
+   strings, device IDs or local paths.
+
+| Reading | Interpretation |
+| --- | --- |
+| TD FPS | Perform CHOP sample. It can differ from both generation and geometry cadence. |
+| Generator FPS | FPS reported in the selected generator's public Status while streaming, not a configured cap or proof of unique frames. Unrecognized, paused or missing status is unavailable. |
+| Geometry Hz | Change in accepted worker results divided by elapsed time, gated by fresh valid results. Not a count of renders or unique projected images. A stale bridge, counter reset, provider switch or long gap needs a new baseline. |
+| Device VRAM, GPU load and temperature | Device-wide readings from the selected physical GPU, including other processes. The separate rehearsal GPU-memory metric comes from TD. |
+| Thermal slowdown | NVIDIA software and hardware thermal flags. Active means the driver reported a thermal event at that sample. Missing flags do not prove the absence of throttling. Power limits are not thermal events. |
+
+The test samples about once a second. One bounded background query of
+Windows System32 `nvidia-smi.exe` may be in flight; no driver query runs
+on the TD thread. Readings can lag one poll. A missing utility, unknown
+device, unsupported field or timeout can leave readings at `n/a`.
+Check **Possible bottleneck** and **Suggested check** as hints only.
+For example, if thermal slowdown is active, check cooling before increasing
+point density. If TD FPS is low with high GPU load, try fewer points first,
+keeping the walls at 1920×1080. Verify motion and detail yourself.
+
+For [offline comparison](#compare-two-rehearsal-exports), use two Performance
+exports with matching workload and viewer state. The v3 reports include a
+`flexgpu-performance/v1` extension. The comparator recalculates all changes
+from samples; each extra metric needs at least 20 readings and 80% coverage
+in each test. Thermal percentage counts samples with a known result, not
+elapsed time. Two short tests do not replace a sustained thermal soak or
+inspection of every wall. Save an accepted stage separately; keep the
+original launcher and workstation projects untouched.
+
 ## 3080 Show Monitor
 
 Use a **separate 3080 staging copy** with the existing Readiness observer
@@ -640,5 +746,5 @@ Restart only that worker, confirm the synchronized result advances, and
 inspect the live content before pressing **Return to Live**. Repeat with the
 other provider separately. Test the single wall and both triple layouts,
 verify all active feeds are the configured size, and check the intended audio
-and cue route before accepting the candidate. Keep `.47` as the accepted
-launch target until deliberate promotion.
+and cue route before accepting the candidate. Preserve the previous launcher
+target as a rollback when deliberately promoting a stage.
