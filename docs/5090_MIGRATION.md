@@ -8,9 +8,12 @@ for original/new-workstation bootstrap; dated checkpoint records are historical.
 
 For an existing 5090 receiving Readiness, Show Ops, Rehearsal, Show Looks,
 Show Monitor, v3 rehearsal comparisons, and the reviewed worker pins, use the
-[deferred show handoff](SHOW_READINESS.md#prepare-a-later-5090-update) instead
+[deferred show handoff through PR #54](SHOW_READINESS.md#prepare-a-later-5090-update) instead
 of rebuilding the workstation. Verify the reviewed source revision first,
-then use the read-only five-panel preview on the 5090's own stage. Keep
+then use the read-only five-panel preview and #54 inventory on the 5090's
+own stage. The laptop's Performance sampler and render installer are not
+portable by changing a profile label. Leave them off and report
+`pr54.status=port_required`; never copy the laptop's `.52` project. Keep
 the accepted TOE, launcher and worker environments available. Timing and
 worker changes are separate decisions. PR #52 does not require replacing
 MoGe-2; changing the Depth Anything default affects both geometry and the

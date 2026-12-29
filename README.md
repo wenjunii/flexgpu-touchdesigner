@@ -437,24 +437,31 @@ TOP at 1920×1080. This was an idle
 check with no private generator or real geometry worker running, not a visual
 or recovery acceptance test. Only the source and runbook are shared.
 
-For a later 5090 sync, use the [guarded handoff for PRs #46–#52](docs/SHOW_READINESS.md#prepare-a-later-5090-update).
+For a later 5090 sync, use the [guarded handoff for PRs #47–#54](docs/SHOW_READINESS.md#prepare-a-later-5090-update).
+This is one source update, not eight separate installs. The five existing
+panels have a 5090 preview. **PR #54 is not a 5090 installer**: the
+Performance tab and render efficiency changes need a separate port.
 First verify the clean destination `main` against the **full reviewed merge
 commit** supplied to the receiver. Run from the checkout root:
 
 ```powershell
 $reviewed = Read-Host 'Paste the full reviewed handoff merge SHA'
 python -I -B .\tools\check_5090_handoff.py --expected-commit $reviewed
+if ($LASTEXITCODE -ne 0) { throw 'Stop and review the source checkout' }
 ```
 
-Use the 40-character SHA from GitHub, not the
-destination's current HEAD. The check only reads local Git. It neither pulls
-source nor changes a TOE, packages or hardware. A nonzero exit means stop
-for review; never reset the workstation to make the check pass.
+Use the 40-character merge SHA of the **handoff PR**, not #54 or the
+destination's current HEAD. Require `status=verified_source_only` and
+`preview_in_checkout=true` before opening a stage. The check only reads
+local Git and the preview file's metadata. It neither pulls source nor
+changes a TOE, packages or hardware. Never reset to make the check pass.
 
-On the workstation's own staging TOE, `show_monitor.preview_5090_handoff`
-checks Readiness, Show Ops, Rehearsal, Show Looks and Show Monitor together
-without installing them. Rehearse with the current workers first. Test any
-new worker environments separately using two v3 exports from the same stage.
+On the workstation's own staging TOE, `preview_5090_handoff.preview`
+checks Readiness, Show Ops, Rehearsal, Show Looks and Show Monitor together,
+then inventories the #54 controls, point branches and shader links without
+installing anything. Stop for review. When authorized, rehearse with the
+current workers first. Test new worker environments separately using two
+v3 exports from the same stage.
 For example, substitute actual local report names for a MoGe-2 trial:
 
 ```powershell
@@ -1732,7 +1739,7 @@ check TD Knowledge public wiring, and scan publication candidates/history.
 Quick runs maintenance, Show Readiness, Show Ops, Rehearsal, Show Looks,
 Show Monitor, Performance and 3080 render efficiency contracts. It tests
 the handoff source checker with simulated
-Git metadata, simulates the five-panel 5090 preview and checks
+Git metadata, simulates the five-panel 5090 preview and #54 inventory, and checks
 for the wrong profile, provider or workload without touching a workstation.
 Full additionally runs the complete unit suite, synthetic benchmark, and
 initializer/launcher smoke. The rehearsal contracts cover stale and paused
