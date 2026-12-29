@@ -428,8 +428,21 @@ TOP at 1920×1080; `.47` remains the accepted launcher target. This was an idle
 check with no private generator or real geometry worker running, not a visual
 or recovery acceptance test. Only the source and runbook are shared.
 
-For a later 5090 sync, use the [guarded handoff](docs/SHOW_READINESS.md#prepare-a-later-5090-update)
-on the workstation's own staging TOE. `show_monitor.preview_5090_handoff`
+For a later 5090 sync, use the [guarded handoff for PRs #46–#52](docs/SHOW_READINESS.md#prepare-a-later-5090-update).
+First verify the clean destination `main` against the **full reviewed merge
+commit** supplied to the receiver. Run from the checkout root:
+
+```powershell
+$reviewed = Read-Host 'Paste the full reviewed handoff merge SHA'
+python -I -B .\tools\check_5090_handoff.py --expected-commit $reviewed
+```
+
+Use the 40-character SHA from GitHub, not the
+destination's current HEAD. The check only reads local Git. It neither pulls
+source nor changes a TOE, packages or hardware. A nonzero exit means stop
+for review; never reset the workstation to make the check pass.
+
+On the workstation's own staging TOE, `show_monitor.preview_5090_handoff`
 checks Readiness, Show Ops, Rehearsal, Show Looks and Show Monitor together
 without installing them. Rehearse with the current workers first. Test any
 new worker environments separately using two v3 exports from the same stage.
@@ -444,6 +457,10 @@ For example, substitute actual local report names for a MoGe-2 trial:
 For Depth Anything, use `-ExpectedProvider depth_anything` and its own pair.
 This reads recorded settings, not filenames, actual hardware or worker paths.
 Keep the accepted TOE, launcher and worker environments for rollback.
+The 3080's local switch to Transformers 5.27.1 is **not** part of a pull.
+The Depth Anything geometry and sensor launchers share one default Python.
+Test both paths before any separate decision to change that default on the
+5090. MoGe-2 has its own environment.
 
 The optional [Show Ops program feeds](docs/SHOW_READINESS.md#manual-audience-program-and-wall-setup)
 offer one-button manual Standby, labeled wall test cards, and an explicit
@@ -1691,7 +1708,8 @@ $env:FLEXSHOW_PYTHON = (Get-Command python).Source
 validate public configurations, parse PowerShell, preview the sensor wrapper,
 check TD Knowledge public wiring, and scan publication candidates/history.
 Quick runs maintenance, Show Readiness, Show Ops, Rehearsal, Show Looks and
-Show Monitor contracts. It simulates the five-panel 5090 preview and checks
+Show Monitor contracts. It tests the handoff source checker with simulated
+Git metadata, simulates the five-panel 5090 preview and checks
 for the wrong profile, provider or workload without touching a workstation.
 Full additionally runs the complete unit suite, synthetic benchmark, and
 initializer/launcher smoke. The rehearsal contracts cover stale and paused

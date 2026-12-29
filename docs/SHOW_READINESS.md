@@ -64,41 +64,55 @@ while troubleshooting.
 
 ## Prepare a later 5090 update
 
-**Preparation only.** No change to the 5090 is required now. The last six
-merged changes are cumulative; use one reviewed source revision, not six
-separate installations:
+**Preparation only.** Use one reviewed revision, not seven installations.
+The PR #52 baseline includes the earlier worker review, recorder, combined
+staging preview and offline comparison (#42–#45).
 
-1. **#44 (`627035a`):** Stage Readiness, Show Ops, and Rehearsal together.
-2. **#45 (`9ad102a`):** Compare rehearsal reports offline.
-3. **#46 (`d8d04ba`):** Match 5090 worker rehearsals and verify the recorded profile.
-4. **#47 (`a06728e`):** Save, preview, apply, and undo named Show Looks.
-5. **#48 (`80dc053`):** Isolate 5090 looks and preview the first four panels.
-6. **#49 (`57edf27`):** Add Show Monitor and compare v3 workload measurements.
+| PR | Included change |
+| --- | --- |
+| #46 (`d8d04ba`) | Check the recorded 5090 profile in rehearsal comparisons. |
+| #47 (`a06728e`) | Save, preview, apply and undo named Show Looks. |
+| #48 (`80dc053`) | Isolate 5090 looks and preview the first four panels. |
+| #49 (`57edf27`) | Add Show Monitor and compare v3 workload measurements. |
+| #50 (`0b557f6`) | Preview all five panels on 5090 and verify the recorded provider. |
+| #51 (`0f15b30`) | Check optional Codex defaults. Never transfer local Codex or MCP settings. |
+| #52 (`57169c6`) | Pin Transformers 5.27.1 for both Depth Anything paths. No installed environment travels with Git. |
 
-This also retains the previous handoff's #42 worker pins and #43 recorder.
-The worker pins are a **separate, deferred** review. Do not copy a 3080
-project or environment. Run `.\scripts\Test-FlexShowRelease.ps1 -Mode Quick`
-to simulate the preview, profile isolation and v3 comparison. This does not
-test a physical GPU or a live TOE.
-
-**For the 5090 agent, only when authorized:** verify a clean checkout, the
-accepted local rollback, and the separate stage described below. If the
+**For the 5090 agent, only when authorized:** verify the source as described
+below, the accepted local rollback and the separate stage. If the
 stage does not exist, get approval for a new staging Save As first. Run the
 five-panel preview and report each action, any refusal, and the deferred
 worker and timing status. Stop for review before installing, saving changes,
 updating packages, starting a worker, or changing any output or launcher.
 
-### Stage the controls with the existing workers
+### Verify the reviewed source first
 
-When authorized, use the 5090's own checkout. Fast-forward only a clean,
-compatible branch; stop for review on divergence or local work. **#49 by
-itself supports only the 3080 monitor.** Verify that the reviewed revision
-also contains this handoff. Both commands must exit `0`:
+Confirm the intended workstation, FlexGPU checkout, GitHub origin and clean
+`main` first. Obtain the full merge SHA **of the reviewed handoff PR containing
+this checker** independently from GitHub. Do not use the current HEAD as its
+own approval. If a source sync is authorized, fast-forward only to that
+reviewed commit on origin/main. Stop on local edits, divergence, unavailable
+history or a newer checkout. Never reset, downgrade or copy a laptop project.
+
+From the checkout root, with Python 3.11+ and Git supporting `--no-lazy-fetch`:
 
 ```powershell
-git merge-base --is-ancestor 57edf27bc47bc4198645f7da5c4b58d02638adc0 HEAD
-git grep -Fq 'def preview_5090_handoff(' HEAD -- touchdesigner/show_monitor.py
+$reviewed = Read-Host 'Paste the full reviewed handoff merge SHA'
+python -I -B .\tools\check_5090_handoff.py --expected-commit $reviewed
+if ($LASTEXITCODE -ne 0) { throw 'Stop and review the source checkout' }
 ```
+
+Only `verified_source_only` exits 0. The checker reads local Git, verifies
+the seven first-parent commits and PR #52 tree, then permits only the named
+handoff documentation, checker, tests and release script to differ. With no
+argument the target is PR #52 itself, so a later checkout requires explicit
+review. A revision outside this scope needs a new review, not a bypass.
+The checker does not fetch, verify the remote or GPU, open TouchDesigner,
+read private settings or install anything. Next run
+`.\scripts\Test-FlexShowRelease.ps1 -Mode Quick` using the workstation's
+separate test Python. The optional #51 defaults check is not a show requirement.
+
+### Stage the controls with the existing workers
 
 Preserve the accepted 5090 TOE, launcher, local profile, worker Python
 paths, installed environments, and venue settings. Do not copy 3080 TOEs,
@@ -187,31 +201,50 @@ targets; check those against the destination before installing. Verify the
 reviewed checkout's manifests still match this safety review before creating
 new candidate environments. Do not downgrade a working environment in place.
 
-On the 5090, at a later approved maintenance window, preview the two fresh
-candidate names first. Add `-Install` only then; do not use `-DownloadModel`
-if the existing verified model is available. Do not reinstall into the
-working environment or copy a 3080 venv.
+**PR #52 is a Depth Anything change.** Leave the accepted MoGe-2 environment
+alone unless its earlier #42 update is also outstanding and separately approved.
+Record the exact Python paths shown by both Depth Anything launcher previews
+on the destination. Both normally use `.venv\depth-anything\Scripts\python.exe`.
+If already on the reviewed pins, audit before considering another install.
+
+At a later approved maintenance window, choose a fresh candidate name. Preview
+first. Install only with separate approval by adding `-Install` to the relevant
+initializer. Never reinstall into the working environment, copy a laptop
+venv or use `-DownloadModel` when the verified local model is available.
 
 ```powershell
-.\scripts\Initialize-MoGe2.ps1 -CandidateName 5090-dec2026-review
-.\scripts\Initialize-DepthAnything.ps1 -CandidateName 5090-dec2026-review
+if (Test-Path -LiteralPath .\.venv\depth-anything-candidate-5090-pr52-review) {
+    throw 'Choose an unused 5090 candidate name throughout'
+}
+.\scripts\Initialize-DepthAnything.ps1 -CandidateName 5090-pr52-review
+```
 
-# After the separate installs, audit without starting workers:
-$moge = (Resolve-Path .\.venv\moge2-candidate-5090-dec2026-review\Scripts\python.exe).Path
-$depth = (Resolve-Path .\.venv\depth-anything-candidate-5090-dec2026-review\Scripts\python.exe).Path
-.\scripts\Test-WorkerCandidate.ps1 -Provider moge2 -Profile 5090 -WorkerPython $moge -AuditOnly
-.\scripts\Test-WorkerCandidate.ps1 -Provider depth_anything -Profile 5090 -WorkerPython $depth -AuditOnly
+After a separate install, use the destination's verified GPU index in place
+of 0 if necessary. These are audits and previews only, not live starts:
+
+```powershell
+$ErrorActionPreference = 'Stop'
+$gpu = 0
+$depth = (Resolve-Path .\.venv\depth-anything-candidate-5090-pr52-review\Scripts\python.exe).Path
+& $depth -I -B -m pip check
+if ($LASTEXITCODE -ne 0) { throw 'Stop: inconsistent worker dependencies' }
+.\scripts\Test-WorkerCandidate.ps1 -Provider depth_anything -Profile 5090 -WorkerPython $depth -AuditOnly -Report runtime/validation/5090-pr52-depth-audit.json
+.\scripts\Start-DepthAnythingGeometryWorker.ps1 -Profile 5090 -GpuIndex $gpu -WorkerPython $depth
+.\scripts\Start-DepthAnythingWorker.ps1 -Profile 5090 -GpuIndex $gpu -WorkerPython $depth -Capture mock
 ```
 
 The current `-RunGpuSmoke` contract is 3080-only; do not use it to certify
 the 5090. For a later live test, use the 5090's own GPU index and an explicit
 `-WorkerPython` override for **one provider at a time**, without changing the
 saved launcher. Follow the existing [5090 geometry start order](5090_MIGRATION.md#rebuild-inference-environments)
-using the staging TOE and the destination's port and profile settings. Add
-`-WorkerPython $moge` to `Start-MoGe2Worker.ps1` or `-WorkerPython $depth` to
-`Start-DepthAnythingGeometryWorker.ps1`. Leave the separate audience-camera
-worker unchanged. Keep the trusted generator and downstream output mappings
-as they were.
+using the staging TOE and the destination's port and profile settings.
+Keep `-WorkerPython $depth` for the trial; normal Show Control buttons launch
+the default instead. The mock capture preview does not test a sensor. Before
+changing a shared default, separately verify the sensor path with synthetic
+input and, only if authorized, its actual camera. Until then keep both live
+defaults unchanged. Keep the trusted generator and downstream mappings intact.
+For a separate MoGe-2 trial follow [candidate staging](DEPENDENCY_MAINTENANCE.md#safe-staging-and-verification)
+with a new 5090-tagged name, `-Profile 5090`, and metadata audit only.
 
 ### Compare accepted and candidate workers on the 5090
 
@@ -252,6 +285,9 @@ synchronized freshness in single, panoramic, and artistic layouts, manual
 Standby/recovery, and a sustained thermal soak before requesting promotion.
 Keep the accepted TOE and worker paths available for rollback. No preview,
 audit, or comparison changes the launcher or promotes a candidate.
+On failure, use Standby if needed, stop only the trial worker, and return to
+the accepted local TOE and interpreter. Remove the override only if that was
+the accepted default. Confirm fresh synchronized output before Return to Live.
 
 ## Rehearsal controls on the 3080
 

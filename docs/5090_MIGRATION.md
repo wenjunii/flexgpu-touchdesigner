@@ -9,9 +9,12 @@ for original/new-workstation bootstrap; dated checkpoint records are historical.
 For an existing 5090 receiving Readiness, Show Ops, Rehearsal, Show Looks,
 Show Monitor, v3 rehearsal comparisons, and the reviewed worker pins, use the
 [deferred show handoff](SHOW_READINESS.md#prepare-a-later-5090-update) instead
-of rebuilding the workstation. Start with the read-only five-panel preview
-on the 5090's own stage. Keep the accepted TOE, launcher, and worker
-environments available. Timing and worker changes are separate decisions.
+of rebuilding the workstation. Verify the reviewed source revision first,
+then use the read-only five-panel preview on the 5090's own stage. Keep
+the accepted TOE, launcher and worker environments available. Timing and
+worker changes are separate decisions. PR #52 does not require replacing
+MoGe-2; changing the Depth Anything default affects both geometry and the
+optional camera sensor.
 
 This checklist moves an accepted FlexGPU working project to an RTX 5090 PC
 without publishing private components, credentials, model weights, captures,
