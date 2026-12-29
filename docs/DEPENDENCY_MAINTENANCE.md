@@ -95,6 +95,17 @@ This advisory concerns the serving CLI, not the project's local inference
 path. Do not run a model server for this workflow. Pulling this change does
 not patch an already installed sensor or geometry worker.
 
+**3080 follow-up, not 5090 acceptance:** the laptop subsequently adopted
+Transformers 5.27.1 locally, retaining its old environment for rollback.
+The geometry and sensor wrappers share the same default Python. After
+promotion the geometry smoke passed six GPU inferences across all three
+source sizes. The real sensor model processed 16 synthetic captures and
+produced five RGB-free frames with 12-frame calibration. No webcam was used.
+The earlier two-minute candidate rehearsal accepted 391 of 391 sent results,
+but the laptop throttled near 86°C and side-wall coverage still needs review.
+This was not a thermal soak. Follow the [5090 handoff](SHOW_READINESS.md#prepare-a-later-5090-update)
+for a separate workstation trial; do not transfer the laptop environment.
+
 On the 3080 Ti Laptop, fresh Python 3.11 environments passed the exact-pin
 audits and six offline CUDA inferences per provider with existing local
 checkpoints. Each model loaded once. All three input sizes produced the

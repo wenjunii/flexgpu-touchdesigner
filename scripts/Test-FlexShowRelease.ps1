@@ -26,7 +26,8 @@ Quick runs maintenance, Show Readiness, Show Ops, Rehearsal, Show Monitor and
 Show Looks contracts, including offline comparison, bridge result expiry
 and synthetic look rollback, without the full unit suite, benchmark, or
 initializer smoke. The five-panel 5090 preview and v3 comparison tests
-are simulated; worker and timing upgrades stay deferred.
+are simulated; the read-only PR #52 source handoff guard is tested with
+simulated Git metadata. Worker and timing upgrades stay deferred.
 Quick is not release or hardware acceptance.
 Both modes retain publication checks unless the caller
 explicitly delegates them to CI with SkipPublicSync. Optional Config runs
@@ -595,6 +596,7 @@ try {
         Invoke-CheckedPython -Name 'Run quick maintenance and show-control contracts (not the full suite)' -Arguments @(
             '-m', 'unittest', '-q',
             'tests.test_ci_scope', 'tests.test_local_maintenance', 'tests.test_codex_defaults',
+            'tests.test_5090_handoff',
             'tests.test_dependency_maintenance', 'tests.test_release_script_source',
             'tests.test_show_readiness', 'tests.test_show_ops', 'tests.test_show_rehearsal',
             'tests.test_compare_rehearsals', 'tests.test_show_looks', 'tests.test_show_monitor',
