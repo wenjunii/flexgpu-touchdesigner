@@ -64,26 +64,30 @@ while troubleshooting.
 
 ## Prepare a later 5090 update
 
-**Preparation only.** Use one reviewed revision, not seven installations.
-The PR #52 baseline includes the earlier worker review, recorder, combined
-staging preview and offline comparison (#42–#45).
+**Preparation only.** Use one reviewed revision for the eight updates
+#47–#54. The checked parent is #46 (`d8d04ba`), which already includes
+Readiness, Show Ops, Rehearsal, the worker review and offline comparison.
+This handoff does not patch Pillow. Recheck the
+[dependency review](DEPENDENCY_MAINTENANCE.md) before any worker trial.
 
 | PR | Included change |
 | --- | --- |
-| #46 (`d8d04ba`) | Check the recorded 5090 profile in rehearsal comparisons. |
 | #47 (`a06728e`) | Save, preview, apply and undo named Show Looks. |
 | #48 (`80dc053`) | Isolate 5090 looks and preview the first four panels. |
 | #49 (`57edf27`) | Add Show Monitor and compare v3 workload measurements. |
 | #50 (`0b557f6`) | Preview all five panels on 5090 and verify the recorded provider. |
 | #51 (`0f15b30`) | Check optional Codex defaults. Never transfer local Codex or MCP settings. |
 | #52 (`57169c6`) | Pin Transformers 5.27.1 for both Depth Anything paths. No installed environment travels with Git. |
+| #53 (`b46b5cf`) | Introduce the source-only Git check. Its original baseline stops at #52; use the updated checker in this handoff. |
+| #54 (`2fc4f42`) | Add 3080 Performance reports and rendering changes. Inventory only on the 5090; no workstation install. |
 
 **For the 5090 agent, only when authorized:** verify the source as described
 below, the accepted local rollback and the separate stage. If the
 stage does not exist, get approval for a new staging Save As first. Run the
-five-panel preview and report each action, any refusal, and the deferred
-worker and timing status. Stop for review before installing, saving changes,
-updating packages, starting a worker, or changing any output or launcher.
+five-panel preview and #54 inventory. Report each action, any refusal, the
+`pr54` section and the deferred worker and timing status. Stop for review
+before installing, saving changes, updating packages, starting a worker, or
+changing any output or launcher.
 
 ### Verify the reviewed source first
 
@@ -103,10 +107,13 @@ if ($LASTEXITCODE -ne 0) { throw 'Stop and review the source checkout' }
 ```
 
 Only `verified_source_only` exits 0. The checker reads local Git, verifies
-the seven first-parent commits and PR #52 tree, then permits only the named
-handoff documentation, checker, tests and release script to differ. With no
-argument the target is PR #52 itself, so a later checkout requires explicit
-review. A revision outside this scope needs a new review, not a bypass.
+the eight first-parent commits, their #46 parent and the #54 tree, then permits
+only the named handoff documentation, checker, preview, tests and release
+script to differ. Require `preview_in_checkout=true` on the receiver. The
+default #54 baseline predates the preview; use the reviewed **handoff**
+merge SHA. A later revision missing the tracked preview or its local file
+returns `stop_missing_handoff_preview`. Stop and review the checkout;
+do not copy in a loose script or bypass the check.
 The checker does not fetch, verify the remote or GPU, open TouchDesigner,
 read private settings or install anything. Next run
 `.\scripts\Test-FlexShowRelease.ps1 -Mode Quick` using the workstation's
@@ -129,10 +136,12 @@ import show_ops as ops
 import show_rehearsal as rehearsal
 import show_looks as looks
 import show_monitor as mon
+import preview_5090_handoff as handoff
 options = dict(expected_profile='5090',
                working_name='FlexShow-show-stage-local-5090.toe',
                backup_path=Path(project.folder) / 'FlexShow-accepted-local-5090.toe')
-print(mon.preview_5090_handoff(root, **options))
+plan = handoff.preview(root, **options)
+print(plan)
 ```
 
 Use the actual versioned staging basename shown by TouchDesigner, not its
@@ -152,6 +161,27 @@ opening a viewer or reading pixels. A rejection stops the rollout.
 - `worker_candidates.status=deferred` and `timing_upgrade=deferred`: nothing
   was installed, audited, launched or activated. This is not a hardware,
   license or visual check.
+
+#### Stop at the #54 inventory
+
+`pr54.status=port_required` is expected even if both review lists are empty.
+Report occupied Performance names or a render callback, a missing GPU index
+or point controls, and the names in `review_point_branches` and
+`review_temporal_shaders`. Do not clear conflicts. These checks inspect the
+four public point routes and the two temporal shader references, not their
+pixel values, shader behavior, calibrated windows or actual GPU identity.
+
+Do **not** invoke `show_performance.install` or `render_efficiency_3080.install`
+on the workstation. A future port needs its own 5090 device check, report
+identity and comparison validation. Keep the 5090's point budget and viewer
+settings. Establish a local v3 rehearsal baseline with each accepted worker
+before evaluating any rendering changes. Use ordinary v3 reports, not laptop
+Performance reports. A separate renderer trial should verify actual point
+counts at two budgets, temporal recovery across cuts, and the single and
+six triple views against the reference source. Keep projector mappings fixed.
+Do not combine a renderer trial with a worker upgrade.
+
+#### After separate approval for the five existing panels
 
 Only after review and explicit approval, use `rd.install(root, **options)`
 for missing Readiness and `ops.install(root, **options)` for missing Show Ops.

@@ -26,9 +26,9 @@ Quick runs maintenance, Show Readiness, Show Ops, Rehearsal, Show Monitor,
 Performance, 3080 render efficiency and Show Looks contracts, including
 offline comparison, bridge result expiry
 and synthetic look rollback, without the full unit suite, benchmark, or
-initializer smoke. The five-panel 5090 preview and v3 comparison tests
-are simulated; the read-only PR #52 source handoff guard is tested with
-simulated Git metadata. Worker and timing upgrades stay deferred.
+initializer smoke. Tests simulate the five-panel 5090 preview, PR #54
+render inventory and v3 comparisons. The read-only handoff guard checks
+PRs #47-#54 with simulated Git metadata. No worker, timing or render upgrade.
 Quick is not release or hardware acceptance.
 Both modes retain publication checks unless the caller
 explicitly delegates them to CI with SkipPublicSync. Optional Config runs
