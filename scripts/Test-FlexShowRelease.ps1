@@ -531,7 +531,7 @@ try {
         )
     }
     catch {
-        throw 'The source release gate requires Python 3.11+ for patched Pillow. Set FLEXSHOW_PYTHON to a separate test environment; the dependency-free launcher still supports Python 3.10.'
+        throw 'The source release gate requires Python 3.11+ for the pinned Pillow version. Set FLEXSHOW_PYTHON to a separate test environment; the dependency-free launcher still supports Python 3.10.'
     }
     try {
         Invoke-CheckedPython -Name 'Check pinned schema validator' -Arguments @(
@@ -554,7 +554,7 @@ try {
     }
 
     try {
-        Invoke-CheckedPython -Name 'Check patched Pillow source-test dependency' -Arguments @(
+        Invoke-CheckedPython -Name 'Check pinned Pillow source-test dependency' -Arguments @(
             '-c',
             "import importlib.metadata as m; from PIL import Image; raise SystemExit(0 if m.version('Pillow') == '13.0.0' else 1)"
         )

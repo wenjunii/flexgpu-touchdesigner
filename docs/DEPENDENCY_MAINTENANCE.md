@@ -10,7 +10,7 @@ them; a Git pull is not a package upgrade.
 | Package | Pin | Scope |
 | --- | --- | --- |
 | Pillow | 13.0.0 | Source tests, MoGe-2, Depth Anything |
-| Transformers | 5.24.1 | Depth Anything sensor and geometry |
+| Transformers | 5.27.1 | Depth Anything sensor and geometry |
 | huggingface-hub | 2.5.0 | MoGe-2 and Depth Anything |
 | safetensors | 0.8.0 | Depth Anything |
 | NumPy | 2.4.6 | Source tests, MoGe-2, Depth Anything |
@@ -86,8 +86,33 @@ checked without opening a camera. This was a targeted package probe, not a
 fresh show environment or live acceptance. No model was downloaded, no worker
 environment was activated or replaced, and no TOE or 5090 setup changed.
 
-Pillow 13 fixes the advisories affecting the previous image-library pin and
-requires Python 3.11+. See the [upstream release notes](https://pillow.readthedocs.io/en/stable/releasenotes/13.0.0.html).
+## Security review — 28 December 2026
+
+Depth Anything moves from Transformers 5.24.1 to 5.27.1. The candidate audit
+requires both an exact manifest match and a stable release at or above 5.25.0,
+the first fix for [GHSA-p9cj-vqc4-6qf6](https://github.com/advisories/GHSA-p9cj-vqc4-6qf6).
+This advisory concerns the serving CLI, not the project's local inference
+path. Do not run a model server for this workflow. Pulling this change does
+not patch an already installed sensor or geometry worker.
+
+On the 3080 Ti Laptop, fresh Python 3.11 environments passed the exact-pin
+audits and six offline CUDA inferences per provider with existing local
+checkpoints. Each model loaded once. All three input sizes produced the
+expected dimensions, synchronized RGB and positive finite valid depth.
+Depth Anything also passed `pip check` and the custom-generation consent test.
+MoGe's `pip check` reported only the intentionally excluded upstream app
+dependencies `gradio`, `pipeline` and `trimesh`. This verifies the geometry
+workers, not webcam capture, live visuals, thermal stability or another GPU.
+
+Pillow 13.0.0 requires Python 3.11+ and includes earlier fixes, but is still
+affected by [GHSA-rr9w-vmjp-9cg9](https://github.com/advisories/GHSA-rr9w-vmjp-9cg9).
+At review time no patched version was listed. No project code calls the
+affected `ImageMath` operations. Keep the three alerts open. When a fix is
+available, update the test and both worker pins, the release check and their
+tests together. Repeat the full source gate and both GPU checks.
+
+## Compatibility and earlier fixes
+
 The full manual/release CI matrix is Python 3.11/3.12 on Windows and 3.12 on
 Linux. Ordinary code PRs run the full source gate on Windows/Python 3.11;
 post-merge and documentation-only checks use the explicitly limited Quick gate.

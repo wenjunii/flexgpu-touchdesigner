@@ -13,6 +13,7 @@ import hashlib
 import importlib.metadata as metadata
 import json
 from pathlib import Path
+import re
 import sys
 from unittest.mock import patch
 
@@ -49,7 +50,7 @@ def check_custom_generation_consent() -> None:
 
 def check_versions(provider: str) -> dict[str, str]:
     if sys.version_info < (3, 11):
-        raise RuntimeError("The patched worker runtime requires Python 3.11+")
+        raise RuntimeError("The pinned worker runtime requires Python 3.11+")
     requirements = ROOT / "integrations" / provider / "requirements-runtime.txt"
     versions = {}
     for line in requirements.read_text(encoding="utf-8").splitlines():
@@ -68,6 +69,13 @@ def check_versions(provider: str) -> dict[str, str]:
             versions[name] = metadata.version(name)
         else:
             raise RuntimeError("Unsupported runtime requirement; update this audit explicitly")
+    # Reject a manifest rollback even if the installed wheel matches it.
+    if provider == "depth_anything":
+        release = versions.get("transformers", "")
+        if not re.fullmatch(r"[0-9]+\.[0-9]+\.[0-9]+", release) or tuple(
+            map(int, release.split("."))
+        ) < (5, 25, 0):
+            raise RuntimeError("Require a stable transformers pin >= 5.25.0 (GHSA-p9cj-vqc4-6qf6)")
     for name, expected in (("torch", "2.11.0"), ("torchvision", "0.26.0")):
         actual = metadata.version(name)
         if actual.split("+", 1)[0] != expected:

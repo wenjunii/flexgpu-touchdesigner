@@ -6,7 +6,7 @@ function Assert-FlexGpuWorkerPython {
     # A pipeline also waits for GUI-subsystem Python launchers on Windows.
     & $Python -c 'import sys; sys.exit(0 if sys.version_info >= (3, 11) else 1)' | Out-Null
     if ($LASTEXITCODE -ne 0) {
-        throw 'The patched worker dependencies require Python 3.11 or newer. Create a separate environment; do not upgrade the only working show environment in place.'
+        throw 'The pinned worker dependencies require Python 3.11 or newer. Create a separate environment; do not upgrade the only working show environment in place.'
     }
 }
 

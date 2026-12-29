@@ -6,8 +6,8 @@ numpy==2.4.6
 opencv-python==5.1.0.95
 # Pillow 13 contains the October 2026 security fixes and requires Python 3.11+.
 Pillow==13.0.0
-# Retains the custom-generation consent fix from 5.17.0; the offline smoke
-# verifies rejection before download. Keep compatible runtime pins together.
+# 5.25.0+ fixes GHSA-p9cj-vqc4-6qf6. Keep local-only inference and
+# verify the earlier custom-generation consent fix in the offline smoke.
 huggingface-hub==2.5.0
-transformers==5.24.1
+transformers==5.27.1
 safetensors==0.8.0

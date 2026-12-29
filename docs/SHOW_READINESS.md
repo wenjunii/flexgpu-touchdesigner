@@ -177,9 +177,11 @@ accepting the candidate. Keep the original TOE and launcher available.
 
 ### Review the worker pins separately
 
-The reviewed PR #42 pins are OpenCV 5.1.0.95 and Hugging Face Hub 2.5.0 for
-both providers, and Transformers 5.24.1 for Depth Anything. The 3080 offline
-checks are not 5090 acceptance. Pulling source does not install any package.
+The candidate retains PR #42's OpenCV 5.1.0.95 and Hugging Face Hub 2.5.0 for
+both providers. Depth Anything now targets Transformers 5.27.1; see the
+[security review and remaining Pillow advisory](DEPENDENCY_MAINTENANCE.md).
+The 3080 offline checks are not 5090 acceptance. Pulling source does not
+install any package.
 The installers' previews identify the local Python 3.11 and CUDA 12.8 wheel
 targets; check those against the destination before installing. Verify the
 reviewed checkout's manifests still match this safety review before creating

@@ -43,7 +43,7 @@ headset submission, SHARP, and Gaussian inference are user-supplied adapters.
 
 Dependency candidates retain Python 3.11-compatible NumPy/SciPy series;
 routine numeric updates are patch-only while security updates remain enabled.
-The OpenCV 5.1.0.95, Hugging Face Hub 2.5.0, and Transformers 5.24.1
+The OpenCV 5.1.0.95, Hugging Face Hub 2.5.0, and Transformers 5.27.1
 candidate pins are separate from installed show workers.
 See [isolated dependency maintenance](docs/DEPENDENCY_MAINTENANCE.md); pulling
 source does not upgrade either machine's environment or modify a working TOE.
@@ -1550,16 +1550,23 @@ source/destination checklist and private-transfer boundary.
 
 ## Testing and security
 
-The optional Depth Anything runtime pins `transformers==5.24.1` and
+The optional Depth Anything runtime pins `transformers==5.27.1` and
 `safetensors==0.8.0`. Both geometry runtimes pin `huggingface-hub==2.5.0`
-and `opencv-python==5.1.0.95`. The geometry runtimes and source tests retain
-`Pillow==13.0.0`. The worker runs normal
+and `opencv-python==5.1.0.95`. The candidate includes the
+[Transformers serving fix](https://github.com/advisories/GHSA-p9cj-vqc4-6qf6).
+FlexGPU does not launch `transformers serve`. The Depth Anything worker runs normal
 inference offline with `trust_remote_code=False`, loads safetensors only, and
 verifies the exact model, model-config, and processor-config SHA-256 values
 before Transformers parses them. Treat any dependency update as one coherent
 runtime candidate: repeat the pinned local-model inference audit and never
 activate untested packages in either the 3080 or 5090 working environment.
 Merging source does not install or activate a candidate.
+
+**Open Pillow advisory:** the workers and tests still pin `Pillow==13.0.0`.
+[GHSA-rr9w-vmjp-9cg9](https://github.com/advisories/GHSA-rr9w-vmjp-9cg9)
+lists no patched release as of the December 2026 review. The project does not
+call the affected `ImageMath` operations. Keep the alerts open and retest
+all three manifests together when a fix ships.
 
 The October 2026 security update replaces the incomplete Transformers 5.10.1
 proposal and raises the source-test Python baseline to 3.11. A preview-first
@@ -1705,7 +1712,7 @@ path when that is the intended runtime. The release script reports a focused
 failure if the selected interpreter cannot load the schema validator or NumPy.
 
 The release script selects an interpreter through the same logic as the
-launcher, then requires Python 3.11+ and the patched Pillow pin before it
+launcher, then requires Python 3.11+ and the reviewed Pillow pin before it
 compiles `src`, `tools`, `tests`, and `touchdesigner`,
 validates every shipped JSON profile, runs the unit suite and deterministic
 3080 Ti benchmark, parses every PowerShell script, validates the public
